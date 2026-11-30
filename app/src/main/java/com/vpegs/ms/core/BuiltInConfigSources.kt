@@ -5,7 +5,8 @@ import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
 /**
- * Built-in VpEgs Config — base URL from Firebase, file from host API.
+ * Built-in VpEgs Config ⭐ — base URL from Firebase, file from host API folder VPN.
+ * GET {base}/download/VPN/config.json?key=root
  */
 object BuiltInConfigSources {
     const val SUB_ID = "vpegs-builtin"
@@ -14,8 +15,8 @@ object BuiltInConfigSources {
     const val FIREBASE_BASE_URL =
         "https://vix-hub-3caca-default-rtdb.firebaseio.com/base_url.json"
 
-    /** Folder + file on Go Host */
-    const val FOLDER = "VpEgsConfig"
+    /** Folder + file on Go Host (API.md) */
+    const val FOLDER = "VPN"
     const val FILENAME = "config.json"
     const val FOLDER_KEY = "root"
 
@@ -28,7 +29,7 @@ object BuiltInConfigSources {
      * Resolve live download URL:
      * 1) Firebase base_url.json
      * 2) FALLBACK_BASE
-     * → {base}/download/VpEgsConfig/config.json?key=root
+     * → {base}/download/VPN/config.json?key=root
      */
     fun resolveDownloadUrl(client: OkHttpClient = defaultClient()): String {
         val base = fetchBaseUrl(client)?.trimEnd('/') ?: FALLBACK_BASE.trimEnd('/')
@@ -44,7 +45,6 @@ object BuiltInConfigSources {
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
                 val raw = resp.body?.string()?.trim().orEmpty()
-                // Firebase may return "https://..." with quotes
                 val url = raw.trim().trim('"').trim()
                 if (url.startsWith("http")) url else null
             }
@@ -56,11 +56,10 @@ object BuiltInConfigSources {
     private fun defaultClient(): OkHttpClient =
         OkHttpClient.Builder()
             .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(45, TimeUnit.SECONDS)
             .followRedirects(true)
             .build()
 
-    /** Legacy constant for UI/migration — not used for fetch anymore. */
     val SUB_URL: String
         get() = "$FALLBACK_BASE/download/$FOLDER/$FILENAME?key=$FOLDER_KEY"
 }
