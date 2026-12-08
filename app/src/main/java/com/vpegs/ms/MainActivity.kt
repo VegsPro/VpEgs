@@ -49,21 +49,22 @@ import dev.chrisbanes.haze.hazeSource
 val BottomBarContentPad = 108.dp
 
 class MainActivity : ComponentActivity() {
+    private var appVm: com.vpegs.ms.viewmodel.MainViewModel? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             val vm: MainViewModel = viewModel()
-            LaunchedEffect(Unit) { vm.load(applicationContext) }
-            val life = LocalLifecycleOwner.current
-            DisposableEffect(life) {
-                val obs = LifecycleEventObserver { _, e ->
-                    if (e == Lifecycle.Event.ON_RESUME) {
-                        vm.onAppForeground()
-                    }
-                }
-                life.lifecycle.addObserver(obs)
-                onDispose { life.lifecycle.removeObserver(obs) }
+            LaunchedEffect(Unit) {
+                appVm = vm
+                vm.load(applicationContext)
+            }
+            LaunchedEffect(Unit) {
+                // initial + keep refreshing when composition stays alive
+                vm.onAppForeground()
+            }
+
             }
             // Apply theme synchronously on every recomposition so colors update immediately
             // Theme without key() — keeps current screen (e.g. Settings) on change
@@ -331,5 +332,10 @@ private fun GlassBottomBar(
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        appVm?.onAppForeground()
     }
 }

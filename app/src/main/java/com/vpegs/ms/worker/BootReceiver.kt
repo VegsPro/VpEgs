@@ -10,14 +10,12 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
         if (action != Intent.ACTION_BOOT_COMPLETED &&
-            action != Intent.ACTION_MY_PACKAGE_REPLACED &&
-            action != Intent.ACTION_QUICKBOOT_POWERON
+            action != Intent.ACTION_MY_PACKAGE_REPLACED
         ) return
         try {
             val enabled = Prefs.loadBgUpdate(context)
             val hours = Prefs.loadBgUpdateHours(context)
             SubUpdateWorker.schedule(context, hours, enabled)
-            // Kick one update after boot when network is up
             if (enabled) SubUpdateWorker.enqueueNow(context)
         } catch (_: Exception) {}
     }
