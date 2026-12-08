@@ -269,6 +269,8 @@ class MainViewModel : ViewModel() {
                 subscriptions = ordered
             }
             com.vpegs.ms.worker.SubUpdateWorker.schedule(ctx, bgUpdateHours, bgUpdateEnabled)
+            // Always refresh subscriptions (servers + limits) when app opens
+            refreshAllSubscriptionsFromNetwork(silent = true)
             try {
                 themeId = com.vpegs.ms.ui.theme.AppThemeId.valueOf(Prefs.loadThemeId(ctx))
             } catch (_: Exception) {
@@ -1437,6 +1439,60 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
                 workProgress = 0f
             }
         }
+    }
+
+
+    /**
+     * Re-fetch every subscription (or only autoUpdate) from network and reload UI state.
+     * Used on app open and from background worker callback path.
+     */
+    fun refreshAllSubscriptionsFromNetwork(silent: Boolean = false, onlyAuto: Boolean = false) {
+        val ctx = appContext ?: return
+        viewModelScope.launch {
+            if (!silent) {
+                workStatus = "Обновление подписок…"
+                workProgress = 0.1f
+            }
+            try {
+                val results = withContext(Dispatchers.IO) {
+                    com.vpegs.ms.core.SubscriptionUpdater.updateAll(ctx, onlyAutoUpdate = onlyAuto)
+                }
+                // Reload from disk so UI matches what worker/updater wrote
+                subscriptions = Prefs.loadSubscriptions(ctx)
+                servers = Prefs.loadServers(ctx)
+                configByServerId.clear()
+                configByServerId.putAll(Prefs.loadConfigs(ctx))
+                val selId = Prefs.loadSelectedId(ctx)
+                selectedServer = servers.find { it.id == selId } ?: selectedServer
+                // Keep builtin in sync when shown
+                if (showBuiltinServers) {
+                    try {
+                        ensureBuiltInSubscription(fetch = false)
+                    } catch (_: Exception) {}
+                }
+                val ok = results.count { it.ok }
+                if (!silent) {
+                    workStatus = "Подписки: $ok/${results.size}"
+                    workProgress = 1f
+                    delay(700)
+                    workStatus = ""
+                    workProgress = 0f
+                }
+            } catch (e: Exception) {
+                if (!silent) {
+                    workStatus = "Ошибка обновления: ${e.message?.take(40)}"
+                    workProgress = 0f
+                }
+            }
+        }
+    }
+
+    /** Called each time UI becomes visible — full refresh of subs/servers/limits. */
+    fun onAppForeground() {
+        val ctx = appContext ?: return
+        // Re-schedule worker (Android may drop it)
+        com.vpegs.ms.worker.SubUpdateWorker.schedule(ctx, bgUpdateHours, bgUpdateEnabled)
+        refreshAllSubscriptionsFromNetwork(silent = true, onlyAuto = false)
     }
 
     fun refreshSubscription(id: String) {

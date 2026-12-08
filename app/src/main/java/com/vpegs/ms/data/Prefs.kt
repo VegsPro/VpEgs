@@ -179,17 +179,25 @@ object Prefs {
             .apply()
     }
     fun saveDomainBypass(ctx: Context, domains: List<String>) {
-        sp(ctx).edit().putString("domain_bypass", domains.joinToString("\n")).apply()
+        val cleaned = domains.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct()
+        val joined = cleaned.joinToString("\n")
+        sp(ctx).edit()
+            .putString("domain_bypass", joined)
+            .putString("domain_bypass_backup", joined)
+            .putLong("routing_stamp", System.currentTimeMillis())
+            .apply()
     }
     fun loadDomainBypass(ctx: Context): List<String> {
-        val s = sp(ctx).getString("domain_bypass", "") ?: ""
+        var s = sp(ctx).getString("domain_bypass", "") ?: ""
+        if (s.isBlank()) s = sp(ctx).getString("domain_bypass_backup", "") ?: ""
         return s.lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct()
     }
 
     fun saveAdBlockPackages(ctx: Context, pkgs: Set<String>) {
         sp(ctx).edit()
-            .putStringSet("adblock_pkgs", pkgs)
+            .putStringSet("adblock_pkgs", HashSet(pkgs))
             .putString("adblock_pkgs_str", pkgs.joinToString("\n"))
+            .putLong("routing_stamp", System.currentTimeMillis())
             .apply()
     }
     fun saveAdWhitelist(ctx: Context, domains: List<String>) {
@@ -347,5 +355,12 @@ object Prefs {
         sp(ctx).edit().putBoolean("ddns_refresh", enabled).apply()
     }
     fun loadDdnsRefresh(ctx: Context): Boolean = sp(ctx).getBoolean("ddns_refresh", true)
+
+
+    /** Bumped when domain/ad rules change — VPN should rebuild config. */
+    fun touchRoutingStamp(ctx: Context) {
+        sp(ctx).edit().putLong("routing_stamp", System.currentTimeMillis()).apply()
+    }
+    fun loadRoutingStamp(ctx: Context): Long = sp(ctx).getLong("routing_stamp", 0L)
 
 }

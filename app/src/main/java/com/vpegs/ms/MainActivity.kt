@@ -55,6 +55,16 @@ class MainActivity : ComponentActivity() {
         setContent {
             val vm: MainViewModel = viewModel()
             LaunchedEffect(Unit) { vm.load(applicationContext) }
+            val life = LocalLifecycleOwner.current
+            DisposableEffect(life) {
+                val obs = LifecycleEventObserver { _, e ->
+                    if (e == Lifecycle.Event.ON_RESUME) {
+                        vm.onAppForeground()
+                    }
+                }
+                life.lifecycle.addObserver(obs)
+                onDispose { life.lifecycle.removeObserver(obs) }
+            }
             // Apply theme synchronously on every recomposition so colors update immediately
             // Theme without key() — keeps current screen (e.g. Settings) on change
             val themeId = vm.themeId

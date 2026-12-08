@@ -12,7 +12,7 @@ import java.net.InetAddress
 object TunConfigAdapter {
 
     /** Hard cap — more domains = huge JSON, ANR, Xray parse fail. */
-    private const val MAX_AD_DOMAINS = 120
+    private const val MAX_AD_DOMAINS = 400
     private const val MAX_BYPASS_DOMAINS = 40
 
     fun adapt(

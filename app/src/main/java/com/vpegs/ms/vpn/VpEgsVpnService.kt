@@ -84,18 +84,34 @@ class VpEgsVpnService : VpnService() {
 
         // 1) Xray SOCKS only (tunFd = 0)
         val adapted = try {
-            val sp = getSharedPreferences("vpegs_data", MODE_PRIVATE)
-            val domains = (sp.getString("domain_bypass", "") ?: "")
-                .lines().map { it.trim() }.filter { it.isNotEmpty() }
-            val adPkgs = sp.getStringSet("adblock_pkgs", emptySet()) ?: emptySet()
-            val adStr = sp.getString("adblock_pkgs_str", null).orEmpty()
-            val adSet = if (adPkgs.isNotEmpty()) adPkgs else adStr.lines().map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+            // Always re-read prefs on connect — stale in-memory rules caused
+            // domain bypass / adblock to "die" after several days of uptime.
+            val domains = com.vpegs.ms.data.Prefs.loadDomainBypass(this)
+            val adSet = com.vpegs.ms.data.Prefs.loadAdBlockPackages(this)
             val blockAds = adSet.isNotEmpty()
-            // Only compact builtin list — full downloaded lists freeze UI / break Xray
-            val adDomains = if (blockAds) com.vpegs.ms.core.AdBlockEngine.BUILTIN else emptyList()
-            val adWl = (sp.getString("adblock_whitelist", "") ?: "")
-                .lines().map { it.trim() }.filter { it.isNotEmpty() }
-            val lanProxy = sp.getBoolean("local_proxy_lan", false)
+            // Prefer on-disk list (refreshed by worker); fall back to builtin
+            val adDomains = if (blockAds) {
+                try {
+                    val loaded = com.vpegs.ms.core.AdBlockEngine.loadDomains(this)
+                    if (loaded.isNotEmpty()) loaded else com.vpegs.ms.core.AdBlockEngine.BUILTIN
+                } catch (_: Exception) {
+                    com.vpegs.ms.core.AdBlockEngine.BUILTIN
+                }
+            } else emptyList()
+            val adWl = com.vpegs.ms.data.Prefs.loadAdWhitelist(this)
+            val lanProxy = com.vpegs.ms.data.Prefs.loadLocalProxyLan(this)
+            // Opportunistic ad-list refresh if older than 3 days (non-blocking best-effort)
+            if (blockAds) {
+                try {
+                    val meta = com.vpegs.ms.core.AdBlockEngine.metaFile(this)
+                    val age = System.currentTimeMillis() - meta.lastModified()
+                    if (!meta.exists() || age > 3L * 24 * 3600 * 1000) {
+                        Thread {
+                            try { com.vpegs.ms.core.AdBlockEngine.updateLists(this) } catch (_: Exception) {}
+                        }.start()
+                    }
+                } catch (_: Exception) {}
+            }
             TunConfigAdapter.adapt(configJson, domains, blockAds, adDomains, adWl, lanProxy)
         } catch (e: Exception) {
             fail("adapt: ${e.message}"); stopSelf(); return
