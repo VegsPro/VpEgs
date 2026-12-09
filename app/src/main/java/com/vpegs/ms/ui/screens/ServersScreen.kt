@@ -38,6 +38,7 @@ import com.vpegs.ms.data.ServerNode
 import com.vpegs.ms.data.Subscription
 import com.vpegs.ms.ui.components.GlassProgressBar
 import com.vpegs.ms.ui.components.ProtocolBadge
+import com.vpegs.ms.ui.components.TrafficBadge
 import com.vpegs.ms.ui.theme.*
 import com.vpegs.ms.viewmodel.MainViewModel
 import com.vpegs.ms.viewmodel.ServerSort
@@ -288,10 +289,10 @@ private fun SubHeader(
                 overflow = TextOverflow.Ellipsis
             )
             Text("$count серверов", color = GlassTextMuted, style = MaterialTheme.typography.labelMedium)
-            if (sub.announce.isNotBlank()) {
-                // Clip only — Ellipsis often shows "…" even when line fully fits
+            val ann = com.vpegs.ms.core.SubMeta.decodeHeader(sub.announce)
+            if (ann.isNotBlank() && !ann.startsWith("base64:", ignoreCase = true)) {
                 Text(
-                    sub.announce.trim().trimEnd('.').trimEnd('…').trimEnd('.'),
+                    ann.trim().trimEnd('.').trimEnd('…').trimEnd('.'),
                     color = GlassAccent.copy(0.9f),
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 2,
@@ -383,7 +384,11 @@ private fun RegionRow(
             }
             if (showProtocol) {
                 Spacer(Modifier.height(4.dp))
-                ProtocolBadge(server.protocol)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        ProtocolBadge(server.protocol)
+                        val mult = com.vpegs.ms.core.SubMeta.trafficMultiplier(server.name)
+                        if (mult != null) TrafficBadge(mult)
+                    }
             }
         }
         when {

@@ -135,6 +135,11 @@ fun HomeScreen(vm: MainViewModel) {
                         Spacer(Modifier.height(4.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             ProtocolBadge(server.protocol)
+                            val mult = com.vpegs.ms.core.SubMeta.trafficMultiplier(server.name)
+                            if (mult != null) {
+                                Spacer(Modifier.width(6.dp))
+                                com.vpegs.ms.ui.components.TrafficBadge(mult)
+                            }
                             Spacer(Modifier.width(8.dp))
                             LatencyText(server.latencyMs ?: vm.lastPingMs)
                         }
@@ -159,8 +164,11 @@ fun HomeScreen(vm: MainViewModel) {
                         color = GlassText
                     )
                     if (sub.expireAt > 0) {
-                        val days = ((sub.expireAt * 1000 - System.currentTimeMillis()) / 86400000L).coerceAtLeast(0)
-                        Text("ещё ${days}д", style = MaterialTheme.typography.labelMedium, color = GlassAccent)
+                        Text(
+                            com.vpegs.ms.core.SubMeta.formatRemaining(sub.expireAt),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = GlassAccent
+                        )
                     }
                 }
                 Spacer(Modifier.height(6.dp))

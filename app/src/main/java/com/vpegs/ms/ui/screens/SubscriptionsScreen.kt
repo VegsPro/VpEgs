@@ -231,7 +231,11 @@ private fun SubCard(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(formatBytes(used) + " / " + formatBytes(sub.totalBytes), style = MaterialTheme.typography.labelMedium, color = GlassText)
                 if (sub.expireAt > 0) {
-                    Text("до ${fmt.format(Date(sub.expireAt * 1000))}", style = MaterialTheme.typography.labelMedium, color = GlassAccent)
+                    Text(
+                        com.vpegs.ms.core.SubMeta.formatExpireDate(sub.expireAt),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = GlassAccent
+                    )
                 }
             }
             Spacer(Modifier.height(6.dp))
@@ -245,9 +249,10 @@ private fun SubCard(
             }
         }
 
-        if (sub.announce.isNotBlank()) {
+        val announceText = com.vpegs.ms.core.SubMeta.decodeHeader(sub.announce)
+        if (announceText.isNotBlank() && !announceText.startsWith("base64:", ignoreCase = true)) {
             Spacer(Modifier.height(10.dp))
-            Text(sub.announce, style = MaterialTheme.typography.bodyMedium, color = GlassTextMuted, lineHeight = 18.sp)
+            Text(announceText, style = MaterialTheme.typography.bodyMedium, color = GlassTextMuted, lineHeight = 18.sp)
         }
 
         Spacer(Modifier.height(10.dp))

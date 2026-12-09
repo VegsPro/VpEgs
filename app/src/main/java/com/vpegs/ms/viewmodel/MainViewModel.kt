@@ -1288,23 +1288,8 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
                         }
                     }
                     fun hdr(name: String) = resp.header(name) ?: resp.header(name.lowercase()) ?: ""
-                    val titleB64 = hdr("profile-title").removePrefix("base64:")
-                    val title = try {
-                        if (titleB64.isNotBlank())
-                            String(android.util.Base64.decode(titleB64, android.util.Base64.DEFAULT))
-                        else ""
-                    } catch (_: Exception) { "" }
-                    val announceRaw = hdr("announce")
-                    val announce = try {
-                        if (announceRaw.startsWith("base64:"))
-                            String(
-                                android.util.Base64.decode(
-                                    announceRaw.removePrefix("base64:"),
-                                    android.util.Base64.DEFAULT
-                                )
-                            )
-                        else announceRaw
-                    } catch (_: Exception) { announceRaw }
+                    val title = com.vpegs.ms.core.SubMeta.decodeHeader(hdr("profile-title"))
+                    val announce = com.vpegs.ms.core.SubMeta.decodeHeader(hdr("announce"))
                     val interval = hdr("profile-update-interval").toIntOrNull() ?: 6
                     val fr = FetchResult(
                         body = body, upload = up, download = down, total = total, expire = exp,

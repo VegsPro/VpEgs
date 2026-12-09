@@ -173,18 +173,22 @@ object SubscriptionUpdater {
                         ui.split(";").forEach { part ->
                             val kv = part.trim().split("=")
                             if (kv.size == 2) {
-                                when (kv[0].trim()) {
-                                    "upload" -> up = kv[1].toLongOrNull() ?: 0
-                                    "download" -> down = kv[1].toLongOrNull() ?: 0
-                                    "total" -> total = kv[1].toLongOrNull() ?: 0
-                                    "expire" -> exp = (kv[1].toLongOrNull() ?: 0) * 1000
+                                val v = kv[1].trim().toLongOrNull() ?: 0L
+                                when (kv[0].trim().lowercase()) {
+                                    // store expire as Unix seconds (same as ViewModel)
+                                    "upload" -> up = v
+                                    "download" -> down = v
+                                    "total" -> total = v
+                                    "expire" -> exp = v
                                 }
                             }
                         }
                     }
-                    val announce = resp.header("announce")
-                        ?: resp.header("profile-title")
-                        ?: ""
+                    fun hdr(name: String) =
+                        resp.header(name) ?: resp.header(name.lowercase()) ?: ""
+                    // Decode base64 announce / title — raw base64 was shown as "error" in UI
+                    val announce = SubMeta.decodeHeader(hdr("announce"))
+                        .ifBlank { SubMeta.decodeHeader(hdr("profile-title")) }
                     return Fetch(body, up, down, total, exp, announce)
                 }
             } catch (e: Exception) {

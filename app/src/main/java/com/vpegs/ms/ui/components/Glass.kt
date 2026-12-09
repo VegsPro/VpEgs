@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -70,6 +71,24 @@ fun ProtocolBadge(p: Protocol) {
 }
 
 @Composable
+fun TrafficBadge(label: String) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = GlassPrimary.copy(0.18f),
+        border = androidx.compose.foundation.BorderStroke(1.dp, GlassPrimary.copy(0.4f))
+    ) {
+        Text(
+            label,
+            Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            style = MaterialTheme.typography.labelMedium,
+            color = GlassPrimary,
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.sp
+        )
+    }
+}
+
+@Composable
 fun LatencyText(ms: Int?) {
     if (ms == null) return
     val c = when { ms < 50 -> GlassAccent; ms < 100 -> GlassWarning; else -> GlassDanger }
@@ -95,7 +114,11 @@ fun ServerRow(server: ServerNode, onClick: () -> Unit, onFav: () -> Unit) {
             Text(server.name, style = MaterialTheme.typography.titleMedium, color = GlassText, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ProtocolBadge(server.protocol)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ProtocolBadge(server.protocol)
+                    val mult = com.vpegs.ms.core.SubMeta.trafficMultiplier(server.name)
+                    if (mult != null) TrafficBadge(mult)
+                }
                 Spacer(Modifier.width(8.dp))
                 LatencyText(server.latencyMs)
             }
