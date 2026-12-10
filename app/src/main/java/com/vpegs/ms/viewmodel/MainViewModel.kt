@@ -213,6 +213,8 @@ class MainViewModel : ViewModel() {
         loaded = true
         appContext = ctx.applicationContext
         try {
+            com.vpegs.ms.core.DebugLog.init(ctx)
+            com.vpegs.ms.core.DebugLog.i("load() start")
             subscriptions = Prefs.loadSubscriptions(ctx)
             servers = Prefs.loadServers(ctx)
             configByServerId.clear()
@@ -337,13 +339,35 @@ class MainViewModel : ViewModel() {
     }
 
     private fun connect(ctx: Context) {
-        val server = selectedServer ?: return
-        val cfg = configByServerId[server.id]
+        var server = selectedServer ?: return
+        var cfg = configByServerId[server.id]
+        // Recover after background refresh: reload maps / match by address
+        if (cfg.isNullOrBlank()) {
+            try {
+                configByServerId.putAll(Prefs.loadConfigs(ctx))
+                cfg = configByServerId[server.id]
+            } catch (_: Exception) {}
+        }
+        if (cfg.isNullOrBlank()) {
+            val match = servers.firstOrNull {
+                it.address == server.address && it.port == server.port &&
+                    it.protocol == server.protocol && configByServerId[it.id] != null
+            }
+            if (match != null) {
+                server = match
+                selectedServer = match
+                cfg = configByServerId[match.id]
+                Prefs.saveSelectedId(ctx, match.id)
+                com.vpegs.ms.core.DebugLog.i("connect: remapped selection → ${match.name}")
+            }
+        }
         if (cfg.isNullOrBlank()) {
             lastError = "Нет конфига — обнови подписку"
+            com.vpegs.ms.core.DebugLog.e("connect: no config for ${server.name} id=${server.id.take(8)} maps=${configByServerId.size}")
             connState = ConnState.DISCONNECTED
             return
         }
+        com.vpegs.ms.core.DebugLog.i("connect: ${server.name} cfg=${cfg.length}")
         lastError = null
         VpEgsVpnService.lastError = null
         VpEgsVpnService.isConnected = false
@@ -1448,7 +1472,33 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
                 configByServerId.clear()
                 configByServerId.putAll(Prefs.loadConfigs(ctx))
                 val selId = Prefs.loadSelectedId(ctx)
-                selectedServer = servers.find { it.id == selId } ?: selectedServer
+                selectedServer = servers.find { it.id == selId }
+                    ?: servers.firstOrNull { it.isSelected }
+                    ?: servers.firstOrNull {
+                        selectedServer != null &&
+                            it.address == selectedServer!!.address &&
+                            it.port == selectedServer!!.port
+                    }
+                    ?: selectedServer
+                selectedServer?.let { sel ->
+                    if (configByServerId[sel.id].isNullOrBlank()) {
+                        // try any config for same endpoint
+                        val alt = servers.firstOrNull {
+                            it.address == sel.address && it.port == sel.port &&
+                                !configByServerId[it.id].isNullOrBlank()
+                        }
+                        if (alt != null) selectedServer = alt
+                    }
+                    selectedServer?.let { Prefs.saveSelectedId(ctx, it.id) }
+                }
+                // Drop stale "no config" if we now have a config
+                if (selectedServer != null && !configByServerId[selectedServer!!.id].isNullOrBlank()) {
+                    if (lastError?.contains("конфига") == true) lastError = null
+                }
+                com.vpegs.ms.core.DebugLog.i(
+                    "refresh done: subs=${subscriptions.size} servers=${servers.size} " +
+                        "configs=${configByServerId.size} selected=${selectedServer?.name}"
+                )
                 // Keep builtin in sync when shown
                 if (showBuiltinServers) {
                     try {

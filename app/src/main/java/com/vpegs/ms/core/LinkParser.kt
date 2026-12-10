@@ -16,6 +16,13 @@ import java.util.UUID
  */
 object LinkParser {
 
+    /** Stable id so refresh keeps the same server / config mapping. */
+    fun stableId(protocol: String, address: String, port: Int, extra: String = ""): String {
+        val raw = "${protocol.lowercase()}|${address.lowercase()}|$port|$extra"
+        return UUID.nameUUIDFromBytes(raw.toByteArray(Charsets.UTF_8)).toString()
+    }
+
+
     data class Parsed(
         val node: ServerNode,
         val configJson: String
@@ -127,14 +134,15 @@ object LinkParser {
             val port = extractPort(outbounds)
             // Keep full provider JSON — Xray StartLoop needs complete config (dns/routing/…)
             val configJson = obj.toString()
+            val portN = if (port > 0) port else 443
             val node = ServerNode(
-                id = UUID.randomUUID().toString(),
+                id = stableId(protocol.name, address.ifBlank { "—" }, portN, remarks.take(32)),
                 name = remarks,
                 country = remarks,
                 flag = extractFlag(remarks).ifBlank { guessFlag(remarks, address) },
                 protocol = protocol,
                 address = address.ifBlank { "—" },
-                port = if (port > 0) port else 443,
+                port = portN,
                 rawConfig = configJson,
                 subscriptionId = subId
             )
@@ -236,7 +244,8 @@ object LinkParser {
             )
             val proto = if (security == "reality") Protocol.VLESS_REALITY else Protocol.VLESS
             val node = ServerNode(
-                id = UUID.randomUUID().toString(), name = name.ifBlank { host },
+                id = stableId(proto.name, host, port, uuid),
+                name = name.ifBlank { host },
                 country = name, flag = extractFlag(name).ifBlank { guessFlag(name, host) },
                 protocol = proto, address = host, port = port, rawConfig = link, subscriptionId = subId
             )
@@ -260,7 +269,8 @@ object LinkParser {
                 host = o.optString("host"), tls = o.optString("tls")
             )
             val node = ServerNode(
-                id = UUID.randomUUID().toString(), name = name, country = name,
+                id = stableId(Protocol.VMESS.name, host, port, uuid),
+                name = name, country = name,
                 flag = extractFlag(name).ifBlank { guessFlag(name, host) },
                 protocol = Protocol.VMESS, address = host, port = port,
                 rawConfig = link, subscriptionId = subId
@@ -288,7 +298,8 @@ object LinkParser {
             val params = parseQuery(query)
             val outbound = XrayConfigBuilder.trojanOutbound(host, port, password, params["sni"] ?: host, params["type"] ?: "tcp")
             val node = ServerNode(
-                id = UUID.randomUUID().toString(), name = name.ifBlank { host }, country = name,
+                id = stableId(Protocol.TROJAN.name, host, port, password.take(16)),
+                name = name.ifBlank { host }, country = name,
                 flag = extractFlag(name).ifBlank { guessFlag(name, host) },
                 protocol = Protocol.TROJAN, address = host, port = port,
                 rawConfig = link, subscriptionId = subId
@@ -328,7 +339,8 @@ object LinkParser {
             }
             val outbound = XrayConfigBuilder.shadowsocksOutbound(host, port, method, password)
             val node = ServerNode(
-                id = UUID.randomUUID().toString(), name = name.ifBlank { host }, country = name,
+                id = stableId(Protocol.SHADOWSOCKS.name, host, port, method),
+                name = name.ifBlank { host }, country = name,
                 flag = extractFlag(name).ifBlank { guessFlag(name, host) },
                 protocol = Protocol.SHADOWSOCKS, address = host, port = port,
                 rawConfig = link, subscriptionId = subId

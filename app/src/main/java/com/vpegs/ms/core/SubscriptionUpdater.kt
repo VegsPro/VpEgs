@@ -57,21 +57,41 @@ object SubscriptionUpdater {
             val nodes = parsed.map { item ->
                 val key = "${item.node.address}:${item.node.port}|${item.node.protocol.name}"
                 val prev = oldByKey[key]
+                // Prefer stable id from parser; keep previous id if match (legacy random ids)
+                val id = prev?.id ?: item.node.id
                 item.node.copy(
+                    id = id,
                     subscriptionId = sub.id,
                     isFavorite = prev?.isFavorite == true,
-                    isSelected = item.node.id == selectedId || prev?.isSelected == true
+                    isSelected = id == selectedId || prev?.isSelected == true
                 )
             }
             val configs = Prefs.loadConfigs(ctx).toMutableMap()
-            // Remove old configs for this sub
             oldServers.filter { it.subscriptionId == sub.id }.forEach { configs.remove(it.id) }
+            // Map configs by final node id
+            parsed.forEachIndexed { idx, item ->
+                val node = nodes.getOrNull(idx) ?: return@forEachIndexed
+                configs[node.id] = item.configJson
+            }
+            // Also key by parser stable id
             parsed.forEach { configs[it.node.id] = it.configJson }
 
             val otherServers = oldServers.filter { it.subscriptionId != sub.id }
             val merged = otherServers + nodes
             Prefs.saveServers(ctx, merged)
             Prefs.saveConfigs(ctx, configs)
+
+            // Keep selection pointing at a real server with config
+            val newSelected = nodes.firstOrNull { it.isSelected }
+                ?: nodes.firstOrNull { it.id == selectedId }
+                ?: merged.firstOrNull { it.id == selectedId }
+            if (newSelected != null) {
+                Prefs.saveSelectedId(ctx, newSelected.id)
+                DebugLog.i("sub ${sub.name}: selected → ${newSelected.name} (${newSelected.id.take(8)})")
+            } else {
+                DebugLog.w("sub ${sub.name}: no selected after update (${nodes.size} nodes)")
+            }
+            DebugLog.i("sub ${sub.name}: updated ${nodes.size} servers, configs=${configs.size}")
 
             val updatedSub = sub.copy(
                 serversCount = nodes.size,

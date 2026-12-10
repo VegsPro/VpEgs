@@ -1,6 +1,8 @@
 package com.vpegs.ms.ui.screens
 
 import android.content.Intent
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -519,6 +521,34 @@ fun SettingsScreen(vm: MainViewModel) {
                         Text(vm.workStatus, style = MaterialTheme.typography.labelMedium, color = GlassAccent)
                     }
                 }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+
+
+        Text("Отладка", style = MaterialTheme.typography.titleMedium, color = GlassText)
+        Spacer(Modifier.height(8.dp))
+        GlassCard(Modifier.fillMaxWidth()) {
+            Text(
+                "Журнал действий и ошибок. Скопируйте и отправьте в поддержку.",
+                style = MaterialTheme.typography.labelMedium,
+                color = GlassTextMuted
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        val log = com.vpegs.ms.core.DebugLog.snapshot()
+                        val cm = ctx.getSystemService(ClipboardManager::class.java)
+                        cm?.setPrimaryClip(ClipData.newPlainText("VpEgs debug", log.ifBlank { "(пусто)" }))
+                        android.widget.Toast.makeText(ctx, "Журнал скопирован", android.widget.Toast.LENGTH_SHORT).show()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = GlassPrimary)
+                ) { Text("Копировать журнал") }
+                OutlinedButton(onClick = {
+                    com.vpegs.ms.core.DebugLog.clear(ctx)
+                    android.widget.Toast.makeText(ctx, "Очищено", android.widget.Toast.LENGTH_SHORT).show()
+                }) { Text("Очистить") }
             }
         }
         Spacer(Modifier.height(16.dp))

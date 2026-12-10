@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.work.*
 import com.vpegs.ms.core.AdBlockEngine
+import com.vpegs.ms.core.DebugLog
 import com.vpegs.ms.core.SubscriptionUpdater
 import com.vpegs.ms.data.Prefs
 import java.util.concurrent.TimeUnit
@@ -18,6 +19,8 @@ class SubUpdateWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(
             val results = SubscriptionUpdater.updateAll(applicationContext, onlyAutoUpdate = true)
             val ok = results.count { it.ok }
             Log.i(TAG, "sub update: $ok/${results.size} ok")
+            DebugLog.i("worker: sub update $ok/${results.size}")
+            results.filter { !it.ok }.forEach { DebugLog.w("worker fail ${it.subId}: ${it.error}") }
             // Refresh ad domain list so block rules stay current
             try {
                 AdBlockEngine.updateLists(applicationContext)
