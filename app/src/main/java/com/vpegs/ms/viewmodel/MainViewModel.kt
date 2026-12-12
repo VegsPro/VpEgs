@@ -158,6 +158,8 @@ class MainViewModel : ViewModel() {
     private var groupsCacheKey: String = ""
     private var groupsCache: List<Pair<Subscription, List<ServerNode>>> = emptyList()
     var autoUpdateOnLaunch by mutableStateOf(true)
+    @Volatile private var lastForegroundRefresh = 0L
+    @Volatile private var refreshRunning = false
         private set
     var globalProxyMode by mutableStateOf(true)
         private set
@@ -272,6 +274,7 @@ class MainViewModel : ViewModel() {
             }
             com.vpegs.ms.worker.SubUpdateWorker.schedule(ctx, bgUpdateHours, bgUpdateEnabled)
             // Always refresh subscriptions (servers + limits) when app opens
+            lastForegroundRefresh = System.currentTimeMillis()
             refreshAllSubscriptionsFromNetwork(silent = true)
             try {
                 themeId = com.vpegs.ms.ui.theme.AppThemeId.valueOf(Prefs.loadThemeId(ctx))
@@ -1457,7 +1460,12 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
      */
     fun refreshAllSubscriptionsFromNetwork(silent: Boolean = false, onlyAuto: Boolean = false) {
         val ctx = appContext ?: return
+        if (refreshRunning) {
+            com.vpegs.ms.core.DebugLog.w("refreshAll skipped — already running")
+            return
+        }
         viewModelScope.launch {
+            refreshRunning = true
             if (!silent) {
                 workStatus = "Обновление подписок…"
                 workProgress = 0.1f
@@ -1465,6 +1473,14 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
             try {
                 val results = withContext(Dispatchers.IO) {
                     com.vpegs.ms.core.SubscriptionUpdater.updateAll(ctx, onlyAutoUpdate = onlyAuto)
+                }
+                // Skipped due to single-flight — keep current UI state
+                if (results.isEmpty()) {
+                    if (!silent) {
+                        workStatus = ""
+                        workProgress = 0f
+                    }
+                    return@launch
                 }
                 // Reload from disk so UI matches what worker/updater wrote
                 subscriptions = Prefs.loadSubscriptions(ctx)
@@ -1514,19 +1530,28 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
                     workProgress = 0f
                 }
             } catch (e: Exception) {
+                com.vpegs.ms.core.DebugLog.e("refreshAll", e)
                 if (!silent) {
                     workStatus = "Ошибка обновления: ${e.message?.take(40)}"
                     workProgress = 0f
                 }
+            } finally {
+                refreshRunning = false
             }
         }
     }
 
-    /** Called each time UI becomes visible — full refresh of subs/servers/limits. */
+    /** Called each time UI becomes visible — debounced refresh of subs/servers/limits. */
     fun onAppForeground() {
         val ctx = appContext ?: return
-        // Re-schedule worker (Android may drop it)
         com.vpegs.ms.worker.SubUpdateWorker.schedule(ctx, bgUpdateHours, bgUpdateEnabled)
+        val now = System.currentTimeMillis()
+        // Avoid storm of load+resume+worker (min 30s between auto refreshes)
+        if (now - lastForegroundRefresh < 30_000L) {
+            com.vpegs.ms.core.DebugLog.i("onAppForeground debounced")
+            return
+        }
+        lastForegroundRefresh = now
         refreshAllSubscriptionsFromNetwork(silent = true, onlyAuto = false)
     }
 

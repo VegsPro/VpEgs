@@ -136,7 +136,7 @@ object LinkParser {
             val configJson = obj.toString()
             val portN = if (port > 0) port else 443
             val node = ServerNode(
-                id = stableId(protocol.name, address.ifBlank { "—" }, portN, remarks.take(32)),
+                id = stableId(protocol.name, address.ifBlank { "—" }, portN),  // no name — names change on provider side
                 name = remarks,
                 country = remarks,
                 flag = extractFlag(remarks).ifBlank { guessFlag(remarks, address) },
@@ -298,7 +298,7 @@ object LinkParser {
             val params = parseQuery(query)
             val outbound = XrayConfigBuilder.trojanOutbound(host, port, password, params["sni"] ?: host, params["type"] ?: "tcp")
             val node = ServerNode(
-                id = stableId(Protocol.TROJAN.name, host, port, password.take(16)),
+                id = stableId(Protocol.TROJAN.name, host, port),
                 name = name.ifBlank { host }, country = name,
                 flag = extractFlag(name).ifBlank { guessFlag(name, host) },
                 protocol = Protocol.TROJAN, address = host, port = port,
@@ -339,7 +339,7 @@ object LinkParser {
             }
             val outbound = XrayConfigBuilder.shadowsocksOutbound(host, port, method, password)
             val node = ServerNode(
-                id = stableId(Protocol.SHADOWSOCKS.name, host, port, method),
+                id = stableId(Protocol.SHADOWSOCKS.name, host, port),
                 name = name.ifBlank { host }, country = name,
                 flag = extractFlag(name).ifBlank { guessFlag(name, host) },
                 protocol = Protocol.SHADOWSOCKS, address = host, port = port,
