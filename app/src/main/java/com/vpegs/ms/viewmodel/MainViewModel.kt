@@ -1432,6 +1432,102 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
         }
     }
 
+
+    /**
+     * Unified refresh entry — same SubscriptionUpdater as manual / worker.
+     */
+    fun refreshAllSubscriptionsFromNetwork(silent: Boolean = false, onlyAuto: Boolean = false) {
+        val ctx = appContext ?: return
+        if (refreshRunning) {
+            com.vpegs.ms.core.DebugLog.w("refreshAll skipped — already running")
+            return
+        }
+        viewModelScope.launch {
+            refreshRunning = true
+            if (!silent) {
+                workStatus = "Обновление подписок…"
+                workProgress = 0.1f
+            }
+            try {
+                val results = withContext(Dispatchers.IO) {
+                    com.vpegs.ms.core.SubscriptionUpdater.updateAll(
+                        ctx,
+                        onlyAutoUpdate = onlyAuto,
+                        source = if (onlyAuto) "auto" else "launch"
+                    )
+                }
+                if (results.isEmpty()) {
+                    if (!silent) {
+                        workStatus = ""
+                        workProgress = 0f
+                    }
+                    return@launch
+                }
+                subscriptions = Prefs.loadSubscriptions(ctx)
+                servers = Prefs.loadServers(ctx)
+                configByServerId.clear()
+                configByServerId.putAll(Prefs.loadConfigs(ctx))
+                val selId = Prefs.loadSelectedId(ctx)
+                selectedServer = servers.find { it.id == selId }
+                    ?: servers.firstOrNull { it.isSelected }
+                    ?: servers.firstOrNull {
+                        selectedServer != null &&
+                            it.address == selectedServer!!.address &&
+                            it.port == selectedServer!!.port
+                    }
+                    ?: selectedServer
+                selectedServer?.let { sel ->
+                    if (configByServerId[sel.id].isNullOrBlank()) {
+                        val alt = servers.firstOrNull {
+                            it.address == sel.address && it.port == sel.port &&
+                                !configByServerId[it.id].isNullOrBlank()
+                        }
+                        if (alt != null) selectedServer = alt
+                    }
+                    selectedServer?.let { Prefs.saveSelectedId(ctx, it.id) }
+                }
+                if (selectedServer != null && !configByServerId[selectedServer!!.id].isNullOrBlank()) {
+                    if (lastError?.contains("конфига") == true) lastError = null
+                }
+                com.vpegs.ms.core.DebugLog.i(
+                    "refresh done: subs=${subscriptions.size} servers=${servers.size} " +
+                        "configs=${configByServerId.size} selected=${selectedServer?.name}"
+                )
+                if (showBuiltinServers) {
+                    try { ensureBuiltInSubscription(fetch = false) } catch (_: Exception) {}
+                }
+                val ok = results.count { it.ok }
+                if (!silent) {
+                    workStatus = "Подписки: $ok/${results.size}"
+                    workProgress = 1f
+                    delay(700)
+                    workStatus = ""
+                    workProgress = 0f
+                }
+            } catch (e: Exception) {
+                com.vpegs.ms.core.DebugLog.e("refreshAll", e)
+                if (!silent) {
+                    workStatus = "Ошибка обновления: ${e.message?.take(40)}"
+                    workProgress = 0f
+                }
+            } finally {
+                refreshRunning = false
+            }
+        }
+    }
+
+    fun onAppForeground() {
+        val ctx = appContext ?: return
+        com.vpegs.ms.worker.SubUpdateWorker.schedule(ctx, bgUpdateHours, bgUpdateEnabled)
+        val now = System.currentTimeMillis()
+        if (now - lastForegroundRefresh < 30_000L) {
+            com.vpegs.ms.core.DebugLog.i("onAppForeground debounced")
+            return
+        }
+        lastForegroundRefresh = now
+        refreshAllSubscriptionsFromNetwork(silent = true, onlyAuto = false)
+    }
+
     fun refreshSubscription(id: String) {
         if (id == BuiltInConfigSources.SUB_ID) {
             refreshBuiltInConfigs()
