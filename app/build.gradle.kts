@@ -27,6 +27,9 @@ android {
             storePassword = "vpegsdebug"
             keyAlias = "vpegs"
             keyPassword = "vpegsdebug"
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
         }
     }
 
