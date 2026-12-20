@@ -384,8 +384,6 @@ object Prefs {
     }
     fun loadRoutingStamp(ctx: Context): Long = sp(ctx).getLong("routing_stamp", 0L)
 
-}
-
 
     fun saveHapticsEnabled(ctx: Context, on: Boolean) {
         sp(ctx).edit().putBoolean("haptics_enabled", on).apply()
@@ -426,3 +424,5 @@ object Prefs {
     }
     fun loadServerNameOverrides(ctx: Context): String =
         sp(ctx).getString("server_name_overrides", "{}") ?: "{}"
+
+}
