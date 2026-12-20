@@ -1,4 +1,7 @@
 package com.vpegs.ms.ui.screens
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
 
 import android.app.Activity
 import androidx.compose.foundation.background
@@ -180,6 +183,7 @@ fun HomeScreen(vm: MainViewModel) {
                     }
                 }
                 Spacer(Modifier.height(6.dp))
+                val smoothP = rememberSmoothProgress(progress)
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -189,10 +193,10 @@ fun HomeScreen(vm: MainViewModel) {
                 ) {
                     Box(
                         Modifier
-                            .fillMaxWidth(progress)
+                            .fillMaxWidth(smoothP.value)
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(4.dp))
-                            .background(if (progress > 0.9f) GlassDanger else GlassPrimary)
+                            .background(if (smoothP.value > 0.9f) GlassDanger else GlassPrimary)
                     )
                 }
             }
@@ -204,14 +208,14 @@ fun HomeScreen(vm: MainViewModel) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Текущий IP", style = MaterialTheme.typography.labelMedium, color = GlassTextMuted)
-                    Text(
-                        when {
+                    AnimatedText(
+                        text = when {
                             vm.ipLoading -> "определение…"
                             !vm.publicIp.isNullOrBlank() -> vm.publicIp!!
                             else -> "н/д"
                         },
-                        style = MaterialTheme.typography.titleMedium,
-                        color = GlassText
+                        color = GlassText,
+                        style = MaterialTheme.typography.titleMedium
                     )
                     if (!vm.ipLoading && !vm.publicIpCountry.isNullOrBlank()) {
                         Text(
@@ -286,19 +290,30 @@ fun HomeScreen(vm: MainViewModel) {
 
         Spacer(Modifier.height(18.dp))
 
-        if (connected) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatPill("↑", vm.fmtBytes(vm.stats.uploadBytes), Modifier.weight(1f))
-                StatPill("↓", vm.fmtBytes(vm.stats.downloadBytes), Modifier.weight(1f))
+        androidx.compose.animation.AnimatedVisibility(
+            visible = connected,
+            enter = androidx.compose.animation.expandVertically(tween(280)) + fadeIn(tween(220)),
+            exit = androidx.compose.animation.shrinkVertically(tween(200)) + fadeOut(tween(160))
+        ) {
+            Column {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StatPill("↑", vm.fmtBytes(vm.stats.uploadBytes), Modifier.weight(1f))
+                    StatPill("↓", vm.fmtBytes(vm.stats.downloadBytes), Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StatPill("Скор. ↑", vm.stats.speedUp, Modifier.weight(1f))
+                    StatPill("Скор. ↓", vm.stats.speedDown, Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(10.dp))
+                StatPill("Время", vm.fmtDuration(vm.stats.durationSec), Modifier.fillMaxWidth())
             }
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatPill("Скор. ↑", vm.stats.speedUp, Modifier.weight(1f))
-                StatPill("Скор. ↓", vm.stats.speedDown, Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(10.dp))
-            StatPill("Время", vm.fmtDuration(vm.stats.durationSec), Modifier.fillMaxWidth())
-        } else {
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = !connected && !connecting,
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(140))
+        ) {
             GlassCard(Modifier.fillMaxWidth()) {
                 Text(
                     "Нажмите кнопку для подключения\n«Лучший» выберет сервер с минимальным пингом",

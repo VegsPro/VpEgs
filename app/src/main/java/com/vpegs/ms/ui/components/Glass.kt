@@ -1,6 +1,9 @@
 package com.vpegs.ms.ui.components
 
 import androidx.compose.animation.core.*
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.scaleIn
@@ -291,7 +294,16 @@ fun StatPill(title: String, value: String, modifier: Modifier = Modifier) {
     ) {
         Text(title, style = MaterialTheme.typography.labelMedium, color = GlassTextMuted)
         Spacer(Modifier.height(4.dp))
-        Text(value, style = MaterialTheme.typography.titleMedium, color = GlassText, fontWeight = FontWeight.SemiBold)
+        AnimatedContent(
+            targetState = value,
+            transitionSpec = {
+                (fadeIn(tween(160)) + slideInVertically { it / 5 }) togetherWith
+                    (fadeOut(tween(100)) + slideOutVertically { -it / 6 })
+            },
+            label = "statPill"
+        ) { v ->
+            Text(v, style = MaterialTheme.typography.titleMedium, color = GlassText, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 

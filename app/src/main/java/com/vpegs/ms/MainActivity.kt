@@ -141,44 +141,22 @@ fun VpEgsApp(vm: MainViewModel) {
                     .statusBarsPadding()
                     .then(if (glassOn) Modifier.hazeSource(state = hazeState) else Modifier)
             ) {
-                // Keep-alive tabs: compose once after first visit, hide with alpha (no recreate)
-                val currentRoute = route
-                var visited by remember { mutableStateOf(setOf(Screen.Home.route)) }
-                LaunchedEffect(currentRoute) {
-                    if (currentRoute !in visited) visited = visited + currentRoute
-                }
-
-                Box(Modifier.fillMaxSize()) {
-                    items.forEach { screen ->
-                        if (screen.route in visited) {
-                            key(screen.route) {
-                                val selected = currentRoute == screen.route
-                                Box(
-                                    Modifier
-                                        .fillMaxSize()
-                                        .zIndex(if (selected) 1f else 0f)
-                                        .alpha(if (selected) 1f else 0f)
-                                        .then(
-                                            if (!selected) Modifier.pointerInput(Unit) {
-                                                // block touches on hidden screens
-                                                awaitPointerEventScope {
-                                                    while (true) {
-                                                        val e = awaitPointerEvent()
-                                                        e.changes.forEach { it.consume() }
-                                                    }
-                                                }
-                                            } else Modifier
-                                        )
-                                ) {
-                                    when (screen) {
-                                        Screen.Home -> HomeScreen(vm)
-                                        Screen.Servers -> ServersScreen(vm)
-                                        Screen.Subs -> SubscriptionsScreen(vm)
-                                        Screen.Apps -> AppsScreen(vm)
-                                        Screen.Settings -> SettingsScreen(vm)
-                                    }
-                                }
-                            }
+                // Single active tab composition — state is in ViewModel (scroll/search/expanded)
+                // Crossfade avoids composing 5 heavy screens at once (was the lag source)
+                androidx.compose.animation.Crossfade(
+                    targetState = route,
+                    animationSpec = tween(220),
+                    label = "tabs",
+                    modifier = Modifier.fillMaxSize()
+                ) { r ->
+                    key(r) {
+                        when (r) {
+                            Screen.Home.route -> HomeScreen(vm)
+                            Screen.Servers.route -> ServersScreen(vm)
+                            Screen.Subs.route -> SubscriptionsScreen(vm)
+                            Screen.Apps.route -> AppsScreen(vm)
+                            Screen.Settings.route -> SettingsScreen(vm)
+                            else -> HomeScreen(vm)
                         }
                     }
                 }

@@ -1580,8 +1580,16 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
             append(showOnlyFavorites).append('|')
             append(showBuiltinServers).append('|')
             append(searchQuery).append('|')
-            append(servers.sumOf { (it.latencyMs ?: 0) + if (it.isFavorite) 1 else 0 })
+            // Only include latency in cache key when sort depends on ping — avoids full rebuild on every ping tick
+            if (serverSort == ServerSort.PING_ASC || serverSort == ServerSort.PING_DESC ||
+                serverSort == ServerSort.WORKING_FIRST
+            ) {
+                append(servers.sumOf { (it.latencyMs ?: 0) })
+            }
+            append('|').append(servers.count { it.isFavorite })
             append('|').append(subscriptions.joinToString { it.id })
+            // Identity of server set (ids) without latency
+            append('|').append(servers.sumOf { it.id.hashCode() })
         }
         if (key == groupsCacheKey && groupsCache.isNotEmpty()) return groupsCache
 

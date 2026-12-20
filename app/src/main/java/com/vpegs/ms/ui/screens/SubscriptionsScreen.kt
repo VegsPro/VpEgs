@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Update
 import androidx.compose.material3.*
@@ -32,12 +33,14 @@ import com.vpegs.ms.data.Subscription
 import com.vpegs.ms.ui.components.GlassCard
 import com.vpegs.ms.ui.components.GlassProgressBar
 import com.vpegs.ms.ui.theme.*
+import com.vpegs.ms.ui.components.SubSettingsSheet
 import com.vpegs.ms.viewmodel.MainViewModel
 import java.text.SimpleDateFormat
 import java.util.*
 
 @Composable
 fun SubscriptionsScreen(vm: MainViewModel) {
+    vm.subSettingsTarget?.let { SubSettingsSheet(vm, it) { vm.closeSubSettings() } }
     var showAdd by remember { mutableStateOf(false) }
     var editSub by remember { mutableStateOf<Subscription?>(null) }
 
@@ -60,6 +63,7 @@ fun SubscriptionsScreen(vm: MainViewModel) {
                     onToggle = { vm.toggleSubAutoUpdate(sub.id) },
                     onDelete = { vm.removeSubscription(sub.id) },
                     onEdit = { if (!builtin) editSub = sub },
+                    onSettings = { vm.openSubSettings(sub) },
                     onRefresh = {
                         if (builtin) vm.refreshBuiltInConfigs()
                         else vm.refreshSubscription(sub.id)
@@ -191,6 +195,7 @@ private fun SubCard(
     onToggle: () -> Unit,
     onDelete: () -> Unit,
     onEdit: () -> Unit,
+    onSettings: () -> Unit,
     onRefresh: () -> Unit = {}
 ) {
     val fmt = remember { SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()) }
@@ -212,6 +217,9 @@ private fun SubCard(
                     style = MaterialTheme.typography.labelMedium,
                     color = GlassTextMuted
                 )
+            }
+            IconButton(onClick = onSettings) {
+                Icon(Icons.Default.Settings, "Настройки", tint = GlassAccent)
             }
             IconButton(onClick = onRefresh) {
                 Icon(Icons.Default.Refresh, "Обновить", tint = GlassPrimary)

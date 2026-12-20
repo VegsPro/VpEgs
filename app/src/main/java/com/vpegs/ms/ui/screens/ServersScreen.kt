@@ -1,3 +1,4 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package com.vpegs.ms.ui.screens
 
 import androidx.compose.animation.AnimatedContent
@@ -20,7 +21,8 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.animateItemIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -73,14 +75,15 @@ fun ServersScreen(vm: MainViewModel) {
     var sortMenu by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
 
+    // Structure groups without expanded state — expand only rebuilds flat rows
     val groups = remember(
-        vm.servers,
-        vm.subscriptions,
+        vm.servers.size,
+        vm.subscriptions.size,
         vm.serverSort,
         vm.showOnlyFavorites,
         vm.showBuiltinServers,
         vm.searchQuery,
-        vm.expandedSubIds
+        vm.servers.count { it.isFavorite }
     ) {
         try {
             loadError = null
@@ -225,6 +228,7 @@ fun ServersScreen(vm: MainViewModel) {
                     }
                 }
             ) { (_, item) ->
+                Box(Modifier.animateItem()) {
                 when (item) {
                     is ServerListItem.Header -> SubHeader(
                         sub = item.sub,
@@ -248,6 +252,7 @@ fun ServersScreen(vm: MainViewModel) {
                         onLong = { vm.openServerDetail(item.server) },
                         onFav = { vm.toggleFavorite(item.server.id) }
                     )
+                }
                 }
             }
         }
