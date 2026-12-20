@@ -389,6 +389,7 @@ private fun RegionRow(
     onLong: () -> Unit = {},
     onFav: () -> Unit
 ) {
+    val view = androidx.compose.ui.platform.LocalView.current
     val scale by animateFloatAsState(
         targetValue = if (selected) 1.01f else 1f,
         animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium),
@@ -415,11 +416,11 @@ private fun RegionRow(
             )
             .combinedClickable(
                 onClick = {
-                    Haptics.perform(androidx.compose.ui.platform.LocalView.current, Haptics.Kind.MEDIUM)
+                    Haptics.perform(view, Haptics.Kind.MEDIUM)
                     onSelect()
                 },
                 onLongClick = {
-                    Haptics.perform(androidx.compose.ui.platform.LocalView.current, Haptics.Kind.LIGHT)
+                    Haptics.perform(view, Haptics.Kind.LIGHT)
                     onLong()
                 }
             )
