@@ -14,7 +14,7 @@ import androidx.core.view.WindowCompat
 
 @Composable
 fun VpEgsTheme(
-    themeId: AppThemeId = AppThemeId.DARK_BLUE,
+    themeId: AppThemeId = AppThemeId.MIDNIGHT_BLUE,
     content: @Composable () -> Unit
 ) {
     val palette = paletteFor(themeId)

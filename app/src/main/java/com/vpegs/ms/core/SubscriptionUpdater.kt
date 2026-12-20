@@ -7,12 +7,14 @@ import com.vpegs.ms.data.Subscription
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.util.UUID
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Shared subscription refresh for UI + WorkManager background.
- * Single-flight: concurrent callers share one in-flight update.
+ * Единый механизм обновления подписок для UI, Worker, launch и виджета.
+ * Single-flight: повторные вызовы ждут текущую операцию и получают тот же результат.
  */
 object SubscriptionUpdater {
 
@@ -20,76 +22,110 @@ object SubscriptionUpdater {
         val subId: String,
         val ok: Boolean,
         val serversCount: Int = 0,
-        val error: String? = null
+        val error: String? = null,
+        val opId: String = ""
     )
 
     private val lock = Any()
-    private val running = AtomicBoolean(false)
+    private val inFlight = AtomicReference<CompletableFuture<List<Result>>?>(null)
 
     private fun client(): OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(25, TimeUnit.SECONDS)
-        .readTimeout(90, TimeUnit.SECONDS)
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
+        .callTimeout(90, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
 
-    /**
-     * @return empty list if another update is already running (caller should not wipe UI).
-     */
-    fun updateAll(ctx: Context, onlyAutoUpdate: Boolean = true): List<Result> {
-        if (!running.compareAndSet(false, true)) {
-            DebugLog.w("updateAll skipped — already running")
-            return emptyList()
-        }
-        return try {
-            synchronized(lock) {
-                val subs = Prefs.loadSubscriptions(ctx)
-                val targets = if (onlyAutoUpdate) subs.filter { it.autoUpdate } else subs
-                val out = mutableListOf<Result>()
-                // Remember selection endpoint before any mutation
-                val prevSelectedId = Prefs.loadSelectedId(ctx)
-                val allBefore = Prefs.loadServers(ctx)
-                val prevSelected = allBefore.firstOrNull { it.id == prevSelectedId }
-                    ?: allBefore.firstOrNull { it.isSelected }
-                val prevEndpoint = prevSelected?.let { "${it.address}|${it.port}|${it.protocol.name}" }
-
-                for (sub in targets) {
-                    out += if (sub.id == BuiltInConfigSources.SUB_ID) {
-                        updateBuiltinLocked(ctx)
-                    } else {
-                        updateOneLocked(ctx, sub)
-                    }
+    /** Ручное / авто / worker — один код. */
+    fun updateAll(ctx: Context, onlyAutoUpdate: Boolean = true, source: String = "unknown"): List<Result> {
+        // Join existing operation instead of skipping
+        while (true) {
+            val existing = inFlight.get()
+            if (existing != null) {
+                DebugLog.i("updateAll[$source] join in-flight")
+                return try {
+                    existing.get(120, TimeUnit.SECONDS)
+                } catch (e: Exception) {
+                    DebugLog.e("updateAll[$source] join failed", e)
+                    emptyList()
                 }
-
-                // Final selection repair across all subs
-                repairSelection(ctx, prevSelectedId, prevEndpoint)
-                out
             }
-        } finally {
-            running.set(false)
+            val future = CompletableFuture<List<Result>>()
+            if (!inFlight.compareAndSet(null, future)) continue
+            val opId = UUID.randomUUID().toString().take(8)
+            return try {
+                DebugLog.i("updateAll[$source] start op=$opId")
+                val results = synchronized(lock) { doUpdateAll(ctx, onlyAutoUpdate, opId) }
+                future.complete(results)
+                DebugLog.i("updateAll[$source] done op=$opId ok=${results.count { it.ok }}/${results.size}")
+                results
+            } catch (e: Exception) {
+                DebugLog.e("updateAll[$source] op=$opId", e)
+                future.completeExceptionally(e)
+                listOf(Result("", false, error = e.message, opId = opId))
+            } finally {
+                inFlight.compareAndSet(future, null)
+            }
         }
     }
 
-    fun updateOne(ctx: Context, sub: Subscription): Result {
+    fun updateOne(ctx: Context, sub: Subscription, source: String = "manual"): Result {
+        val opId = UUID.randomUUID().toString().take(8)
         synchronized(lock) {
-            val prevSelectedId = Prefs.loadSelectedId(ctx)
-            val prev = Prefs.loadServers(ctx).firstOrNull { it.id == prevSelectedId }
-            val endpoint = prev?.let { "${it.address}|${it.port}|${it.protocol.name}" }
-            val r = if (sub.id == BuiltInConfigSources.SUB_ID) updateBuiltinLocked(ctx)
-            else updateOneLocked(ctx, sub)
-            repairSelection(ctx, prevSelectedId, endpoint)
+            val prevId = Prefs.loadSelectedId(ctx)
+            val prevEp = Prefs.loadServers(ctx).firstOrNull { it.id == prevId }?.let { endpointKey(it) }
+            val r = if (sub.id == BuiltInConfigSources.SUB_ID) {
+                updateBuiltinLocked(ctx, opId)
+            } else {
+                updateOneLocked(ctx, sub, opId)
+            }
+            repairSelection(ctx, prevId, prevEp, opId)
             return r
         }
     }
 
-    private fun updateOneLocked(ctx: Context, sub: Subscription): Result {
+    private fun doUpdateAll(ctx: Context, onlyAutoUpdate: Boolean, opId: String): List<Result> {
+        val subs = Prefs.loadSubscriptions(ctx)
+        val targets = if (onlyAutoUpdate) subs.filter { it.autoUpdate } else subs
+        val prevSelectedId = Prefs.loadSelectedId(ctx)
+        val allBefore = Prefs.loadServers(ctx)
+        val prevSelected = allBefore.firstOrNull { it.id == prevSelectedId }
+            ?: allBefore.firstOrNull { it.isSelected }
+        val prevEndpoint = prevSelected?.let { endpointKey(it) }
+        // Preserve latency map by endpoint
+        val latencyByEp = allBefore.mapNotNull { s ->
+            s.latencyMs?.let { endpointKey(s) to it }
+        }.toMap()
+
+        val out = mutableListOf<Result>()
+        for (sub in targets) {
+            out += try {
+                if (sub.id == BuiltInConfigSources.SUB_ID) updateBuiltinLocked(ctx, opId)
+                else updateOneLocked(ctx, sub, opId, latencyByEp)
+            } catch (e: Exception) {
+                DebugLog.e("op=$opId sub ${sub.name}", e)
+                Result(sub.id, false, error = e.message, opId = opId)
+            }
+        }
+        repairSelection(ctx, prevSelectedId, prevEndpoint, opId)
+        return out
+    }
+
+    private fun updateOneLocked(
+        ctx: Context,
+        sub: Subscription,
+        opId: String,
+        latencyByEp: Map<String, Int> = emptyMap()
+    ): Result {
         return try {
+            DebugLog.i("op=$opId fetch sub=${sub.name.take(24)}")
             val fr = fetch(ctx, sub.url)
             val parsed = LinkParser.parseSubscriptionBody(fr.body, sub.id, sub.name)
             if (parsed.isEmpty()) {
-                DebugLog.w("sub ${sub.name}: parse returned 0 nodes (body ${fr.body.length} chars)")
-                // Do NOT wipe existing servers on empty parse
-                return Result(sub.id, false, 0, "empty parse")
+                DebugLog.w("op=$opId sub ${sub.name}: empty parse — keep previous servers")
+                return Result(sub.id, false, 0, "empty parse", opId)
             }
 
             val oldServers = Prefs.loadServers(ctx)
@@ -102,63 +138,58 @@ object SubscriptionUpdater {
                 val key = endpointKey(item.node)
                 val prev = oldByKey[key]
                 val id = prev?.id ?: item.node.id
+                val lat = prev?.latencyMs ?: latencyByEp[key]
                 item.node.copy(
                     id = id,
                     subscriptionId = sub.id,
                     isFavorite = prev?.isFavorite == true,
-                    isSelected = id == selectedId || prev?.isSelected == true ||
-                        (prev != null && prev.id == selectedId)
+                    isSelected = id == selectedId || prev?.isSelected == true,
+                    latencyMs = lat
                 )
             }
 
             val configs = Prefs.loadConfigs(ctx).toMutableMap()
-            // Remove only configs for servers we're replacing
             oldServers.filter { it.subscriptionId == sub.id }.forEach { configs.remove(it.id) }
             parsed.forEachIndexed { idx, item ->
                 val node = nodes[idx]
                 configs[node.id] = item.configJson
-                // also store under parser id if different
                 if (item.node.id != node.id) configs[item.node.id] = item.configJson
             }
 
-            val otherServers = oldServers.filter { it.subscriptionId != sub.id }
-            val merged = otherServers + nodes
+            val merged = oldServers.filter { it.subscriptionId != sub.id } + nodes
             Prefs.saveServers(ctx, merged)
             Prefs.saveConfigs(ctx, configs)
-
-            val updatedSub = sub.copy(
-                serversCount = nodes.size,
-                lastUpdated = System.currentTimeMillis(),
-                uploadBytes = fr.upload,
-                downloadBytes = fr.download,
-                totalBytes = fr.total,
-                expireAt = fr.expire,
-                announce = fr.announce.ifBlank { sub.announce }
-            )
             Prefs.saveSubscriptions(
                 ctx,
-                Prefs.loadSubscriptions(ctx).map { if (it.id == sub.id) updatedSub else it }
+                Prefs.loadSubscriptions(ctx).map {
+                    if (it.id != sub.id) it
+                    else it.copy(
+                        serversCount = nodes.size,
+                        lastUpdated = System.currentTimeMillis(),
+                        uploadBytes = fr.upload,
+                        downloadBytes = fr.download,
+                        totalBytes = fr.total,
+                        expireAt = fr.expire,
+                        announce = fr.announce.ifBlank { it.announce }
+                    )
+                }
             )
-
-            val sel = nodes.firstOrNull { it.isSelected }
-            DebugLog.i(
-                "sub ${sub.name}: updated ${nodes.size} servers, configs=${configs.size}" +
-                    if (sel != null) ", selected=${sel.name}" else ""
-            )
-            Result(sub.id, true, nodes.size)
+            DebugLog.i("op=$opId sub ${sub.name}: nodes=${nodes.size} configs=${configs.size}")
+            Result(sub.id, true, nodes.size, opId = opId)
         } catch (e: Exception) {
-            DebugLog.e("sub ${sub.name}: ${e.message}")
-            Result(sub.id, false, error = e.message)
+            DebugLog.e("op=$opId sub ${sub.name}", e)
+            Result(sub.id, false, error = e.message, opId = opId)
         }
     }
 
-    private fun updateBuiltinLocked(ctx: Context): Result {
+    private fun updateBuiltinLocked(ctx: Context, opId: String): Result {
         return try {
             val http = client()
             val url = BuiltInConfigSources.resolveDownloadUrl(http)
+            DebugLog.i("op=$opId builtin fetch host=${url.substringAfter("://").substringBefore("/")}")
             val req = Request.Builder()
                 .url(url)
-                .header("User-Agent", "VpEgs/1.0")
+                .header("User-Agent", "VpEgs/2.0")
                 .header("Accept", "application/json, text/plain, */*")
                 .build()
             val body = http.newCall(req).execute().use { r ->
@@ -167,8 +198,8 @@ object SubscriptionUpdater {
             }
             val links = extractLinks(body).take(BuiltInConfigSources.MAX_SERVERS)
             if (links.isEmpty()) {
-                DebugLog.w("builtin: 0 links — keep previous servers")
-                return Result(BuiltInConfigSources.SUB_ID, false, 0, "empty builtin")
+                DebugLog.w("op=$opId builtin empty — keep previous")
+                return Result(BuiltInConfigSources.SUB_ID, false, 0, "empty builtin", opId)
             }
             val parsed = LinkParser.parseSubscriptionBody(
                 links.joinToString("\n"),
@@ -197,15 +228,16 @@ object SubscriptionUpdater {
                     ) else it
                 }
             )
-            DebugLog.i("builtin: ${nodes.size} servers")
-            Result(BuiltInConfigSources.SUB_ID, true, nodes.size)
+            DebugLog.i("op=$opId builtin nodes=${nodes.size}")
+            Result(BuiltInConfigSources.SUB_ID, true, nodes.size, opId = opId)
         } catch (e: Exception) {
-            DebugLog.w("builtin: ${e.message}")
-            Result(BuiltInConfigSources.SUB_ID, false, error = e.message)
+            // Builtin failure must not break user subscriptions
+            DebugLog.w("op=$opId builtin: ${e.message}")
+            Result(BuiltInConfigSources.SUB_ID, false, error = e.message, opId = opId)
         }
     }
 
-    private fun repairSelection(ctx: Context, prevId: String?, prevEndpoint: String?) {
+    private fun repairSelection(ctx: Context, prevId: String?, prevEndpoint: String?, opId: String) {
         val servers = Prefs.loadServers(ctx)
         val configs = Prefs.loadConfigs(ctx)
         if (servers.isEmpty()) return
@@ -213,28 +245,28 @@ object SubscriptionUpdater {
         fun hasCfg(id: String) = !configs[id].isNullOrBlank()
 
         var pick = prevId?.let { id -> servers.firstOrNull { it.id == id && hasCfg(it.id) } }
-        if (pick == null && prevEndpoint != null) {
+        if (pick == null && !prevEndpoint.isNullOrBlank()) {
             pick = servers.firstOrNull { endpointKey(it) == prevEndpoint && hasCfg(it.id) }
         }
         if (pick == null) {
             pick = servers.firstOrNull { it.isSelected && hasCfg(it.id) }
         }
+        // Never pick random "Unknown" without config
         if (pick == null) {
-            pick = servers.firstOrNull { hasCfg(it.id) }
+            pick = servers.firstOrNull { hasCfg(it.id) && !it.name.contains("Unknown", true) }
+                ?: servers.firstOrNull { hasCfg(it.id) }
         }
         if (pick != null) {
             Prefs.saveSelectedId(ctx, pick.id)
-            // mark isSelected flags
-            val fixed = servers.map { it.copy(isSelected = it.id == pick.id) }
-            Prefs.saveServers(ctx, fixed)
-            DebugLog.i("selection repaired → ${pick.name} (${pick.id.take(8)})")
+            Prefs.saveServers(ctx, servers.map { it.copy(isSelected = it.id == pick.id) })
+            DebugLog.i("op=$opId selection → ${pick.name.take(40)} (${pick.id.take(8)})")
         } else {
-            DebugLog.w("selection repair failed — no server with config")
+            DebugLog.w("op=$opId selection repair: no server with config")
         }
     }
 
     private fun endpointKey(s: ServerNode) =
-        "${s.address}|${s.port}|${s.protocol.name}"
+        "${s.address.lowercase()}|${s.port}|${s.protocol.name}"
 
     private data class Fetch(
         val body: String,
@@ -265,9 +297,12 @@ object SubscriptionUpdater {
                     .header("Accept", "*/*")
                 hwidHeaders.forEach { (k, v) -> rb.header(k, v) }
                 client().newCall(rb.build()).execute().use { resp ->
-                    if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
+                    val code = resp.code
+                    if (code == 401) throw IllegalStateException("HTTP 401 auth")
+                    if (code == 530) throw IllegalStateException("HTTP 530 origin down")
+                    if (!resp.isSuccessful) throw IllegalStateException("HTTP $code")
                     val body = resp.body?.string().orEmpty()
-                    if (body.isBlank()) throw IllegalStateException("empty")
+                    if (body.isBlank()) throw IllegalStateException("empty body")
                     var up = 0L; var down = 0L; var total = 0L; var exp = 0L
                     val ui = resp.header("subscription-userinfo")
                         ?: resp.header("Subscription-Userinfo")
@@ -293,6 +328,9 @@ object SubscriptionUpdater {
                 }
             } catch (e: Exception) {
                 last = e
+                val msg = e.message.orEmpty()
+                // Don't retry auth failures with other UAs endlessly for same host
+                if (msg.contains("401") || msg.contains("530")) break
             }
         }
         throw last ?: IllegalStateException("fetch failed")

@@ -46,7 +46,7 @@ class MainViewModel : ViewModel() {
         private set
     var lastError by mutableStateOf<String?>(null)
         private set
-    var themeId by mutableStateOf(com.vpegs.ms.ui.theme.AppThemeId.DARK_BLUE)
+    var themeId by mutableStateOf(com.vpegs.ms.ui.theme.AppThemeId.MIDNIGHT_BLUE)
         private set
     var pingSeconds by mutableStateOf(5)
         private set
@@ -276,11 +276,7 @@ class MainViewModel : ViewModel() {
             // Always refresh subscriptions (servers + limits) when app opens
             lastForegroundRefresh = System.currentTimeMillis()
             refreshAllSubscriptionsFromNetwork(silent = true)
-            try {
-                themeId = com.vpegs.ms.ui.theme.AppThemeId.valueOf(Prefs.loadThemeId(ctx))
-            } catch (_: Exception) {
-                themeId = com.vpegs.ms.ui.theme.AppThemeId.DARK_BLUE
-            }
+            themeId = com.vpegs.ms.ui.theme.migrateThemeId(Prefs.loadThemeId(ctx))
             val selId = Prefs.loadSelectedId(ctx)
             selectedServer = servers.find { it.id == selId } ?: servers.firstOrNull { it.isSelected }
             if (selectedServer != null) {
@@ -753,7 +749,7 @@ class MainViewModel : ViewModel() {
                     if (ms != null) id to ms else null
                 }.toMap()
                 servers = servers.map { s ->
-                    s.copy(latencyMs = reachable[s.id] ?: -1)
+                    s.copy(latencyMs = reachable[s.id] ?: s.latencyMs)
                 }
                 val best = servers
                     .filter { it.latencyMs != null && it.latencyMs!! >= 0 }
@@ -838,7 +834,14 @@ class MainViewModel : ViewModel() {
                     }
                 }.awaitAll().toMap()
             }
-            servers = servers.map { it.copy(latencyMs = avgs[it.id] ?: -1) }
+            servers = servers.map { s ->
+                val v = avgs[s.id]
+                when {
+                    v == null -> s // keep previous latency during partial scans
+                    v < 0 -> s.copy(latencyMs = -1)
+                    else -> s.copy(latencyMs = v)
+                }
+            }
             pingingIds = emptySet()
             selectedServer = servers.find { it.id == selectedServer?.id }
             lastPingMs = selectedServer?.latencyMs
@@ -1387,102 +1390,22 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
         val old = subscriptions.find { it.id == id } ?: return
         val newUrl = url.ifBlank { old.url }
         val newName = name.ifBlank { old.name }
-        // Full refresh: re-fetch body, replace all servers of this sub, traffic, expire, announce
+        // Keep name/url in memory first
+        subscriptions = subscriptions.map {
+            if (it.id == id) it.copy(name = newName, url = newUrl) else it
+        }
+        persist()
         viewModelScope.launch {
             workStatus = "Обновление подписки…"
-            workProgress = 0.15f
+            workProgress = 0.2f
             try {
-                val fr = withContext(Dispatchers.IO) { fetchSubscription(newUrl) }
-                workStatus = "Обновление серверов…"
-                workProgress = 0.5f
-                val list = com.vpegs.ms.core.LinkParser
-                    .parseSubscriptionBody(fr.body, id, newName)
-                    .toMutableList()
-                if (list.isEmpty()) {
-                    com.vpegs.ms.core.LinkParser.parse(newUrl.trim(), id)?.let { list.add(it) }
+                val ctx = appContext ?: return@launch
+                val sub = subscriptions.find { it.id == id } ?: old.copy(name = newName, url = newUrl)
+                val result = withContext(Dispatchers.IO) {
+                    com.vpegs.ms.core.SubscriptionUpdater.updateOne(ctx, sub, source = "manual")
                 }
-                // Drop old configs/servers for this subscription
-                val oldIds = servers.filter { it.subscriptionId == id }.map { it.id }.toSet()
-                oldIds.forEach { configByServerId.remove(it) }
-                list.forEach { configByServerId[it.node.id] = it.configJson }
-                val nodes = list.map { it.node.copy(subscriptionId = id) }
-                val selectedWasThis = selectedServer?.subscriptionId == id
-                val prevSelectedId = selectedServer?.id
-                servers = servers.filter { it.subscriptionId != id } + nodes
-                subscriptions = subscriptions.map {
-                    if (it.id != id) it
-                    else it.copy(
-                        name = fr.title.ifBlank { newName },
-                        url = newUrl,
-                        serversCount = nodes.size,
-                        lastUpdated = System.currentTimeMillis(),
-                        uploadBytes = fr.upload,
-                        downloadBytes = fr.download,
-                        totalBytes = fr.total,
-                        expireAt = fr.expire,
-                        announce = fr.announce,
-                        webPageUrl = fr.webPage,
-                        updateIntervalHours = fr.updateInterval,
-                        autoUpdate = old.autoUpdate
-                    )
-                }
-                // Keep selection if still present, else first of new list
-                val still = servers.find { it.id == prevSelectedId }
-                when {
-                    still != null -> selectServer(still)
-                    selectedWasThis && nodes.isNotEmpty() -> selectServer(nodes.first())
-                    else -> persist()
-                }
-                if (!maybePromptHwid(id, fr.body, nodes)) {
-                    workStatus = "Подписка обновлена · ${nodes.size} серверов"
-                }
-                workProgress = 1f
-                delay(1000)
-                workStatus = ""
-                workProgress = 0f
-            } catch (e: Exception) {
-                e.printStackTrace()
-                // Still update name/url locally
-                subscriptions = subscriptions.map {
-                    if (it.id == id) it.copy(name = newName, url = newUrl) else it
-                }
-                persist()
-                workStatus = "Ошибка обновления: ${e.message?.take(40)}"
-                workProgress = 0f
-            }
-        }
-    }
-
-
-    /**
-     * Re-fetch every subscription (or only autoUpdate) from network and reload UI state.
-     * Used on app open and from background worker callback path.
-     */
-    fun refreshAllSubscriptionsFromNetwork(silent: Boolean = false, onlyAuto: Boolean = false) {
-        val ctx = appContext ?: return
-        if (refreshRunning) {
-            com.vpegs.ms.core.DebugLog.w("refreshAll skipped — already running")
-            return
-        }
-        viewModelScope.launch {
-            refreshRunning = true
-            if (!silent) {
-                workStatus = "Обновление подписок…"
-                workProgress = 0.1f
-            }
-            try {
-                val results = withContext(Dispatchers.IO) {
-                    com.vpegs.ms.core.SubscriptionUpdater.updateAll(ctx, onlyAutoUpdate = onlyAuto)
-                }
-                // Skipped due to single-flight — keep current UI state
-                if (results.isEmpty()) {
-                    if (!silent) {
-                        workStatus = ""
-                        workProgress = 0f
-                    }
-                    return@launch
-                }
-                // Reload from disk so UI matches what worker/updater wrote
+                workProgress = 0.8f
+                // Reload unified state from disk (same as auto path)
                 subscriptions = Prefs.loadSubscriptions(ctx)
                 servers = Prefs.loadServers(ctx)
                 configByServerId.clear()
@@ -1490,69 +1413,23 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
                 val selId = Prefs.loadSelectedId(ctx)
                 selectedServer = servers.find { it.id == selId }
                     ?: servers.firstOrNull { it.isSelected }
-                    ?: servers.firstOrNull {
-                        selectedServer != null &&
-                            it.address == selectedServer!!.address &&
-                            it.port == selectedServer!!.port
-                    }
                     ?: selectedServer
-                selectedServer?.let { sel ->
-                    if (configByServerId[sel.id].isNullOrBlank()) {
-                        // try any config for same endpoint
-                        val alt = servers.firstOrNull {
-                            it.address == sel.address && it.port == sel.port &&
-                                !configByServerId[it.id].isNullOrBlank()
-                        }
-                        if (alt != null) selectedServer = alt
-                    }
-                    selectedServer?.let { Prefs.saveSelectedId(ctx, it.id) }
-                }
-                // Drop stale "no config" if we now have a config
-                if (selectedServer != null && !configByServerId[selectedServer!!.id].isNullOrBlank()) {
+                if (result.ok) {
+                    workStatus = "Готово · ${result.serversCount} серверов"
                     if (lastError?.contains("конфига") == true) lastError = null
+                } else {
+                    workStatus = "Ошибка: ${result.error?.take(40) ?: "неизвестно"}"
                 }
-                com.vpegs.ms.core.DebugLog.i(
-                    "refresh done: subs=${subscriptions.size} servers=${servers.size} " +
-                        "configs=${configByServerId.size} selected=${selectedServer?.name}"
-                )
-                // Keep builtin in sync when shown
-                if (showBuiltinServers) {
-                    try {
-                        ensureBuiltInSubscription(fetch = false)
-                    } catch (_: Exception) {}
-                }
-                val ok = results.count { it.ok }
-                if (!silent) {
-                    workStatus = "Подписки: $ok/${results.size}"
-                    workProgress = 1f
-                    delay(700)
-                    workStatus = ""
-                    workProgress = 0f
-                }
+                workProgress = 1f
+                delay(800)
+                workStatus = ""
+                workProgress = 0f
             } catch (e: Exception) {
-                com.vpegs.ms.core.DebugLog.e("refreshAll", e)
-                if (!silent) {
-                    workStatus = "Ошибка обновления: ${e.message?.take(40)}"
-                    workProgress = 0f
-                }
-            } finally {
-                refreshRunning = false
+                com.vpegs.ms.core.DebugLog.e("manual update", e)
+                workStatus = "Ошибка: ${e.message?.take(40)}"
+                workProgress = 0f
             }
         }
-    }
-
-    /** Called each time UI becomes visible — debounced refresh of subs/servers/limits. */
-    fun onAppForeground() {
-        val ctx = appContext ?: return
-        com.vpegs.ms.worker.SubUpdateWorker.schedule(ctx, bgUpdateHours, bgUpdateEnabled)
-        val now = System.currentTimeMillis()
-        // Avoid storm of load+resume+worker (min 30s between auto refreshes)
-        if (now - lastForegroundRefresh < 30_000L) {
-            com.vpegs.ms.core.DebugLog.i("onAppForeground debounced")
-            return
-        }
-        lastForegroundRefresh = now
-        refreshAllSubscriptionsFromNetwork(silent = true, onlyAuto = false)
     }
 
     fun refreshSubscription(id: String) {

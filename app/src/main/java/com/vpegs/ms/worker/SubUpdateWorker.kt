@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit
 class SubUpdateWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         return try {
-            val results = SubscriptionUpdater.updateAll(applicationContext, onlyAutoUpdate = true)
+            val results = SubscriptionUpdater.updateAll(applicationContext, onlyAutoUpdate = true, source = "worker")
             val ok = results.count { it.ok }
             Log.i(TAG, "sub update: $ok/${results.size} ok")
             DebugLog.i("worker: sub update $ok/${results.size}")

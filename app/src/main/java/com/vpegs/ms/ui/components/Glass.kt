@@ -1,6 +1,12 @@
 package com.vpegs.ms.ui.components
 
 import androidx.compose.animation.core.*
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -90,9 +96,18 @@ fun TrafficBadge(label: String) {
 
 @Composable
 fun LatencyText(ms: Int?) {
-    if (ms == null) return
-    val c = when { ms < 50 -> GlassAccent; ms < 100 -> GlassWarning; else -> GlassDanger }
-    Text("${ms} ms", style = MaterialTheme.typography.labelMedium, color = c, fontWeight = FontWeight.Medium)
+    when {
+        ms == null -> Text("—", style = MaterialTheme.typography.labelMedium, color = GlassTextMuted)
+        ms < 0 -> Text("н/д", style = MaterialTheme.typography.labelMedium, color = GlassDanger)
+        else -> {
+            val c = when {
+                ms < 80 -> GlassAccent
+                ms < 180 -> GlassWarning
+                else -> GlassDanger
+            }
+            Text("${ms} ms", style = MaterialTheme.typography.labelMedium, color = c, fontWeight = FontWeight.Medium)
+        }
+    }
 }
 
 @Composable
@@ -132,56 +147,107 @@ fun ServerRow(server: ServerNode, onClick: () -> Unit, onFav: () -> Unit) {
 
 @Composable
 fun GlassPowerButton(connected: Boolean, connecting: Boolean, onClick: () -> Unit) {
-    // Light pulse only while connected — no infinite work when OFF
     val active = connected || connecting
-    val inf = rememberInfiniteTransition(label = "p")
-    val animScale by inf.animateFloat(
-        1f, if (active) 1.04f else 1f,
-        infiniteRepeatable(tween(if (active) 1200 else 10_000, easing = EaseInOut), RepeatMode.Reverse),
-        label = "s"
-    )
-    val animGlow by inf.animateFloat(
-        if (active) 0.25f else 0.08f,
-        if (connected) 0.5f else 0.12f,
-        infiniteRepeatable(tween(if (active) 1400 else 10_000), RepeatMode.Reverse),
-        label = "g"
-    )
-    val scale = if (active) animScale else 1f
-    val glow = if (active) animGlow else 0.08f
     val ring = when {
         connected -> GlassAccent
-        connecting -> GlassPrimarySoft
+        connecting -> GlassPrimary
         else -> GlassTextMuted
     }
-    Box(Modifier.size(170.dp), contentAlignment = Alignment.Center) {
-        if (active) {
-            Box(
-                Modifier
-                    .size(170.dp)
-                    .scale(scale)
-                    .background(Brush.radialGradient(listOf(ring.copy(glow), Color.Transparent)), CircleShape)
-            )
-        }
+    val targetScale = when {
+        connecting -> 0.94f
+        connected -> 1.03f
+        else -> 1f
+    }
+    val btnScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = targetScale,
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = 0.7f,
+            stiffness = 300f
+        ),
+        label = "btnScale"
+    )
+    val fillAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (connected) 0.18f else if (connecting) 0.1f else 0.04f,
+        animationSpec = androidx.compose.animation.core.tween(350),
+        label = "fill"
+    )
+    val elev by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (connected) 12f else if (connecting) 4f else 2f,
+        animationSpec = androidx.compose.animation.core.tween(300),
+        label = "elev"
+    )
+    // Soft pulse only when connected
+    val inf = rememberInfiniteTransition(label = "pulse")
+    val pulse by inf.animateFloat(
+        0.9f, 1.08f,
+        infiniteRepeatable(
+            tween(if (connected) 1600 else 12_000, easing = EaseInOut),
+            RepeatMode.Reverse
+        ),
+        label = "pulse"
+    )
+    Box(Modifier.size(180.dp), contentAlignment = Alignment.Center) {
+        // Outer glow ring
+        Box(
+            Modifier
+                .size(168.dp)
+                .scale(if (connected) pulse else 1f)
+                .background(
+                    Brush.radialGradient(
+                        listOf(ring.copy(alpha = if (active) 0.28f else 0.06f), Color.Transparent)
+                    ),
+                    CircleShape
+                )
+        )
         Surface(
             onClick = onClick,
-            Modifier.size(128.dp),
+            modifier = Modifier
+                .size(132.dp)
+                .scale(btnScale),
             shape = CircleShape,
-            color = if (connected) GlassAccent.copy(0.12f) else GlassSurfaceHigh,
+            color = GlassSurfaceHigh.copy(alpha = 0.95f),
             border = androidx.compose.foundation.BorderStroke(
-                2.dp,
-                Brush.linearGradient(listOf(ring, ring.copy(0.35f)))
-            ),
-            shadowElevation = if (connected) 8.dp else 2.dp
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                if (connecting) CircularProgressIndicator(Modifier.size(44.dp), color = GlassPrimary, strokeWidth = 3.dp)
-                else Text(
-                    if (connected) "ON" else "OFF",
-                    style = MaterialTheme.typography.displayLarge,
-                    color = if (connected) GlassAccent else GlassTextMuted,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 30.sp
+                width = if (connected) 2.5.dp else 1.5.dp,
+                brush = Brush.sweepGradient(
+                    listOf(ring, ring.copy(0.35f), ring.copy(0.15f), ring)
                 )
+            ),
+            shadowElevation = elev.dp
+        ) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(ring.copy(alpha = fillAlpha), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                androidx.compose.animation.AnimatedContent(
+                    targetState = when {
+                        connecting -> "…"
+                        connected -> "ON"
+                        else -> "OFF"
+                    },
+                    transitionSpec = {
+                        (fadeIn(tween(180)) + scaleIn(initialScale = 0.85f)) togetherWith
+                            (fadeOut(tween(120)) + scaleOut(targetScale = 0.9f))
+                    },
+                    label = "powerLabel"
+                ) { label ->
+                    if (connecting) {
+                        CircularProgressIndicator(
+                            Modifier.size(40.dp),
+                            color = GlassPrimary,
+                            strokeWidth = 3.dp
+                        )
+                    } else {
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.displayLarge,
+                            color = if (connected) GlassAccent else GlassTextMuted,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 32.sp
+                        )
+                    }
+                }
             }
         }
     }

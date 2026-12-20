@@ -163,7 +163,7 @@ object Prefs {
         sp(ctx).edit().putString("theme_id", id).apply()
     }
     fun loadThemeId(ctx: Context): String =
-        sp(ctx).getString("theme_id", "DARK_BLUE") ?: "DARK_BLUE"
+        sp(ctx).getString("theme_id", "MIDNIGHT_BLUE") ?: "MIDNIGHT_BLUE"
 
     fun savePingSeconds(ctx: Context, sec: Int) {
         sp(ctx).edit().putInt("ping_seconds", sec.coerceIn(1, 15)).apply()
