@@ -2066,7 +2066,7 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
         showUpdateBanner = false
     }
 
-    fun setHapticsEnabled(on: Boolean) {
+    fun updateHapticsEnabled(on: Boolean) {
         hapticsEnabled = on
         appContext?.let { Prefs.saveHapticsEnabled(it, on) }
     }

@@ -564,7 +564,7 @@ fun SettingsScreen(vm: MainViewModel) {
                 }
                 Switch(
                     checked = vm.hapticsEnabled,
-                    onCheckedChange = { vm.setHapticsEnabled(it) }
+                    onCheckedChange = { vm.updateHapticsEnabled(it) }
                 )
             }
             Spacer(Modifier.height(8.dp))
