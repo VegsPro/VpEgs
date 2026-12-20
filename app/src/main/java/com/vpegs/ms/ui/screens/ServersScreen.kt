@@ -1,5 +1,18 @@
 package com.vpegs.ms.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,8 +29,8 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Reorder
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Update
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,7 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -36,7 +49,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.vpegs.ms.data.ServerNode
 import com.vpegs.ms.data.Subscription
-import com.vpegs.ms.ui.components.GlassProgressBar
 import com.vpegs.ms.ui.components.ProtocolBadge
 import com.vpegs.ms.ui.components.TrafficBadge
 import com.vpegs.ms.ui.theme.*
@@ -51,16 +63,55 @@ private sealed class ServerListItem {
 
 @Composable
 fun ServersScreen(vm: MainViewModel) {
+    // Remembered across keep-alive tab switches
+    val listState = rememberLazyListState()
+    var sortMenu by remember { mutableStateOf(false) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+
     val groups = remember(
         vm.servers,
         vm.subscriptions,
         vm.serverSort,
         vm.showOnlyFavorites,
         vm.showBuiltinServers,
-        vm.searchQuery
-    ) { vm.serversBySubscription() }
+        vm.searchQuery,
+        vm.expandedSubIds
+    ) {
+        try {
+            loadError = null
+            vm.serversBySubscription()
+        } catch (e: Exception) {
+            loadError = e.message ?: "Ошибка списка"
+            emptyList()
+        }
+    }
 
-    var sortMenu by remember { mutableStateOf(false) }
+    val flat = remember(groups, vm.expandedSubIds) {
+        try {
+            buildList {
+                for ((sub, nodes) in groups) {
+                    val exp = sub.id in vm.expandedSubIds
+                    add(ServerListItem.Header(sub, nodes.size, exp))
+                    if (exp) nodes.forEach { add(ServerListItem.Row(it)) }
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    // Deduplicate keys for LazyColumn safety
+    val keyedFlat = remember(flat) {
+        val seen = HashSet<String>()
+        flat.mapIndexed { index, item ->
+            val base = when (item) {
+                is ServerListItem.Header -> "h-${item.sub.id}"
+                is ServerListItem.Row -> "s-${item.server.id}"
+            }
+            val key = if (seen.add(base)) base else "$base#$index"
+            key to item
+        }
+    }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = 8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -75,16 +126,23 @@ fun ServersScreen(vm: MainViewModel) {
         }
         Spacer(Modifier.height(8.dp))
 
-        if (vm.reorderSubsMode) {
-            Text(
-                "Зажмите ☰ и перетащите подписку",
-                style = MaterialTheme.typography.labelMedium,
-                color = GlassTextMuted
-            )
-            Spacer(Modifier.height(8.dp))
-            DragReorderSubsList(vm)
-            return@Column
+        AnimatedVisibility(
+            visible = vm.reorderSubsMode,
+            enter = expandVertically(tween(220)) + fadeIn(tween(200)),
+            exit = shrinkVertically(tween(180)) + fadeOut(tween(150))
+        ) {
+            Column {
+                Text(
+                    "Зажмите ☰ и перетащите подписку",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = GlassTextMuted
+                )
+                Spacer(Modifier.height(8.dp))
+                DragReorderSubsList(vm)
+            }
         }
+
+        if (vm.reorderSubsMode) return@Column
 
         OutlinedTextField(
             value = vm.searchQuery,
@@ -109,61 +167,58 @@ fun ServersScreen(vm: MainViewModel) {
                     Text(vm.serverSort.title, color = GlassText)
                 }
                 DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                    ServerSort.entries.forEach { s ->
+                    ServerSort.entries.forEach { sort ->
                         DropdownMenuItem(
-                            text = { Text(s.title) },
+                            text = { Text(sort.title) },
                             onClick = {
-                                vm.updateServerSort(s)
+                                vm.serverSort = sort
                                 sortMenu = false
                             }
                         )
                     }
                 }
             }
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
             FilterChip(
                 selected = vm.showOnlyFavorites,
-                onClick = { vm.toggleFavoritesFilter() },
+                onClick = { vm.showOnlyFavorites = !vm.showOnlyFavorites },
                 label = { Text("★") }
             )
         }
 
-        if (vm.workProgress > 0f || vm.workStatus.isNotBlank()) {
-            Spacer(Modifier.height(6.dp))
-            GlassProgressBar(vm.workProgress, label = vm.workStatus.ifBlank { null })
+        if (loadError != null) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Часть данных повреждена и пропущена: $loadError",
+                color = GlassWarning,
+                style = MaterialTheme.typography.labelMedium
+            )
         }
+
         Spacer(Modifier.height(8.dp))
 
-        // Flat virtualized list: only visible headers/rows are composed
-        val flat = remember(groups, vm.expandedSubIds, vm.selectedServer?.id) {
-            buildList {
-                for ((sub, nodes) in groups) {
-                    val exp = sub.id in vm.expandedSubIds
-                    add(ServerListItem.Header(sub, nodes.size, exp))
-                    if (exp) nodes.forEach { add(ServerListItem.Row(it)) }
-                }
+        if (keyedFlat.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("Нет серверов", color = GlassTextMuted)
             }
+            return@Column
         }
 
         LazyColumn(
+            state = listState,
             verticalArrangement = Arrangement.spacedBy(0.dp),
             contentPadding = PaddingValues(bottom = 120.dp)
         ) {
             items(
-                items = flat,
-                key = {
-                    when (it) {
-                        is ServerListItem.Header -> "h-${it.sub.id}"
-                        is ServerListItem.Row -> "s-${it.server.id}"
-                    }
-                },
+                items = keyedFlat,
+                key = { it.first },
                 contentType = {
-                    when (it) {
+                    when (it.second) {
                         is ServerListItem.Header -> "header"
                         is ServerListItem.Row -> "row"
                     }
                 }
-            ) { item ->
+            ) { (_, item) ->
                 when (item) {
                     is ServerListItem.Header -> SubHeader(
                         sub = item.sub,
@@ -198,10 +253,7 @@ private fun DragReorderSubsList(vm: MainViewModel) {
     val itemHeightPx = with(density) { 64.dp.toPx() }
     val list = vm.subscriptions
 
-    LazyColumn(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(bottom = 120.dp)
-    ) {
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         itemsIndexed(list, key = { _, s -> s.id }) { index, sub ->
             val isDrag = draggingId == sub.id
             Row(
@@ -251,7 +303,7 @@ private fun DragReorderSubsList(vm: MainViewModel) {
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(sub.name, color = GlassText, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Clip)
+                    Text(sub.name, color = GlassText, fontWeight = FontWeight.Medium, maxLines = 1)
                     Text("${sub.serversCount} серверов", color = GlassTextMuted, style = MaterialTheme.typography.labelSmall)
                 }
             }
@@ -264,56 +316,49 @@ private fun SubHeader(
     sub: Subscription,
     count: Int,
     expanded: Boolean,
-    isPinging: Boolean = false,
+    isPinging: Boolean,
     onToggle: () -> Unit,
     onRefresh: () -> Unit,
-    onPing: () -> Unit = {}
+    onPing: () -> Unit
 ) {
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp)
+            .padding(vertical = 6.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(GlassSurfaceHigh.copy(alpha = 0.5f))
+            .background(GlassSurfaceHigh.copy(alpha = 0.55f))
             .border(1.dp, GlassBorder, RoundedCornerShape(14.dp))
             .clickable(onClick = onToggle)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Text(
-                sub.name,
-                color = GlassText,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text("$count серверов", color = GlassTextMuted, style = MaterialTheme.typography.labelMedium)
-            val ann = com.vpegs.ms.core.SubMeta.decodeHeader(sub.announce)
+            Text(sub.name, color = GlassText, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("$count серверов", color = GlassTextMuted, style = MaterialTheme.typography.labelSmall)
+            val ann = try {
+                com.vpegs.ms.core.SubMeta.decodeHeader(sub.announce)
+            } catch (_: Exception) {
+                ""
+            }
             if (ann.isNotBlank() && !ann.startsWith("base64:", ignoreCase = true)) {
                 Text(
                     ann.trim().trimEnd('.').trimEnd('…').trimEnd('.'),
                     color = GlassAccent.copy(0.9f),
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 2,
-                    overflow = TextOverflow.Clip,
-                    softWrap = true
+                    overflow = TextOverflow.Clip
                 )
             }
         }
-        IconButton(onClick = onPing, enabled = !isPinging) {
-            if (isPinging) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = GlassAccent
-                )
-            } else {
-                Icon(Icons.Outlined.Speed, "Пинг", tint = GlassAccent, modifier = Modifier.size(20.dp))
-            }
+        if (isPinging) {
+            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = GlassPrimary)
+            Spacer(Modifier.width(6.dp))
         }
-        IconButton(onClick = onRefresh) {
-            Icon(Icons.Outlined.Update, "Обновить", tint = GlassPrimary, modifier = Modifier.size(20.dp))
+        IconButton(onClick = onPing, modifier = Modifier.size(32.dp)) {
+            Icon(Icons.Outlined.Speed, null, tint = GlassPrimary, modifier = Modifier.size(18.dp))
+        }
+        IconButton(onClick = onRefresh, modifier = Modifier.size(32.dp)) {
+            Icon(Icons.Outlined.Update, null, tint = GlassPrimary, modifier = Modifier.size(18.dp))
         }
         Icon(
             if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
@@ -326,40 +371,48 @@ private fun SubHeader(
 @Composable
 private fun RegionRow(
     server: ServerNode,
-    selected: Boolean = server.isSelected,
+    selected: Boolean,
     showProtocol: Boolean,
     showIp: Boolean,
     isPinging: Boolean,
     onSelect: () -> Unit,
     onFav: () -> Unit
 ) {
-    val dead = server.latencyMs != null && server.latencyMs < 0
-    val shape = RoundedCornerShape(14.dp)
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1.01f else 1f,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium),
+        label = "selScale"
+    )
+    val dead = server.latencyMs != null && (server.latencyMs ?: 0) < 0
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 2.dp)
-            .clip(shape)
+            .padding(vertical = 3.dp)
+            .scale(scale)
+            .clip(RoundedCornerShape(14.dp))
             .background(
-                if (selected) GlassPrimary.copy(alpha = 0.22f)
-                else Color.Transparent
+                when {
+                    selected -> GlassPrimary.copy(alpha = 0.14f)
+                    dead -> GlassSurfaceHigh.copy(alpha = 0.35f)
+                    else -> GlassSurfaceHigh.copy(alpha = 0.45f)
+                }
             )
             .border(
-                width = if (selected) 1.5.dp else 0.dp,
-                color = if (selected) GlassPrimary.copy(alpha = 0.85f) else Color.Transparent,
-                shape = shape
+                1.dp,
+                if (selected) GlassPrimary.copy(alpha = 0.55f) else GlassBorder,
+                RoundedCornerShape(14.dp)
             )
-            .clickable(enabled = !dead, onClick = onSelect)
+            .clickable(onClick = onSelect)
             .padding(horizontal = 12.dp, vertical = 10.dp)
-            .alpha(if (dead) 0.45f else 1f),
+            .alpha(if (dead) 0.7f else 1f),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(server.flag.ifBlank { "🌐" }, fontSize = 22.sp)
+        Text(server.flag.ifBlank { "🌐" }, fontSize = 20.sp)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    server.country.ifBlank { server.name },
+                    server.name.ifBlank { server.address.ifBlank { "Server" } },
                     style = MaterialTheme.typography.bodyLarge,
                     color = when {
                         dead -> GlassTextMuted
@@ -371,9 +424,8 @@ private fun RegionRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                if (selected) {
-                    Spacer(Modifier.width(6.dp))
-                    Text("✓", color = GlassPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                AnimatedVisibility(visible = selected, enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
+                    Text("  ✓", color = GlassPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 }
             }
             if (showIp) {
@@ -385,23 +437,39 @@ private fun RegionRow(
             if (showProtocol) {
                 Spacer(Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        ProtocolBadge(server.protocol)
-                        val mult = com.vpegs.ms.core.SubMeta.trafficMultiplier(server.name)
-                        if (mult != null) TrafficBadge(mult)
+                    ProtocolBadge(server.protocol)
+                    val mult = try {
+                        com.vpegs.ms.core.SubMeta.trafficMultiplier(server.name)
+                    } catch (_: Exception) {
+                        null
                     }
+                    if (mult != null) TrafficBadge(mult)
+                }
             }
         }
-        when {
-            isPinging -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = GlassPrimary)
-            dead -> Text("не отвечает", style = MaterialTheme.typography.labelSmall, color = GlassDanger)
-            server.latencyMs != null -> {
-                val ms = server.latencyMs
-                val c = when {
-                    ms < 80 -> GlassAccent
-                    ms < 200 -> GlassWarning
-                    else -> GlassDanger
+        AnimatedContent(
+            targetState = when {
+                isPinging -> "ping"
+                dead -> "dead"
+                server.latencyMs != null -> "ms:${server.latencyMs}"
+                else -> "none"
+            },
+            transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
+            label = "lat"
+        ) { st ->
+            when {
+                st == "ping" -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = GlassPrimary)
+                st == "dead" -> Text("не отвечает", style = MaterialTheme.typography.labelSmall, color = GlassDanger)
+                st.startsWith("ms:") -> {
+                    val ms = st.removePrefix("ms:").toIntOrNull() ?: 0
+                    val c = when {
+                        ms < 80 -> GlassAccent
+                        ms < 200 -> GlassWarning
+                        else -> GlassDanger
+                    }
+                    Text("$ms ms", style = MaterialTheme.typography.labelMedium, color = c, fontWeight = FontWeight.Medium)
                 }
-                Text("${ms} ms", style = MaterialTheme.typography.labelMedium, color = c, fontWeight = FontWeight.Medium)
+                else -> Spacer(Modifier.width(8.dp))
             }
         }
         Spacer(Modifier.width(6.dp))

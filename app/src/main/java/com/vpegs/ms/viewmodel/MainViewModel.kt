@@ -219,6 +219,8 @@ class MainViewModel : ViewModel() {
             com.vpegs.ms.core.DebugLog.i("load() start")
             subscriptions = Prefs.loadSubscriptions(ctx)
             servers = Prefs.loadServers(ctx)
+            // Persist deduped/sanitized list so next launch is clean
+            try { Prefs.saveServers(ctx, servers) } catch (_: Exception) {}
             configByServerId.clear()
             configByServerId.putAll(Prefs.loadConfigs(ctx))
             globalProxyMode = Prefs.loadGlobalProxy(ctx)

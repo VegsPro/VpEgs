@@ -25,6 +25,13 @@ import androidx.compose.material.icons.outlined.Subscriptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.alpha
+import androidx.compose.runtime.snapshots.SnapshotStateSet
+import androidx.compose.runtime.mutableStateSetOf
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -114,10 +121,8 @@ sealed class Screen(val route: String, val title: String, val icon: ImageVector)
 
 @Composable
 fun VpEgsApp(vm: MainViewModel) {
-    val nav = rememberNavController()
     val items = listOf(Screen.Home, Screen.Servers, Screen.Subs, Screen.Apps, Screen.Settings)
-    val entry by nav.currentBackStackEntryAsState()
-    val route = entry?.destination?.route
+    var route by rememberSaveable { mutableStateOf(Screen.Home.route) }
     val hazeState = remember { HazeState() }
     val glassOn = vm.glassEffect
 
@@ -137,28 +142,46 @@ fun VpEgsApp(vm: MainViewModel) {
                     .statusBarsPadding()
                     .then(if (glassOn) Modifier.hazeSource(state = hazeState) else Modifier)
             ) {
-                NavHost(
-                    navController = nav,
-                    startDestination = Screen.Home.route,
-                    modifier = Modifier.fillMaxSize(),
-                    enterTransition = {
-                        fadeIn(tween(260)) + slideInHorizontally(tween(300)) { it / 10 }
-                    },
-                    exitTransition = {
-                        fadeOut(tween(180)) + slideOutHorizontally(tween(260)) { -it / 14 }
-                    },
-                    popEnterTransition = {
-                        fadeIn(tween(260)) + slideInHorizontally(tween(300)) { -it / 10 }
-                    },
-                    popExitTransition = {
-                        fadeOut(tween(180)) + slideOutHorizontally(tween(260)) { it / 14 }
+                // Keep-alive tabs: compose once after first visit, hide with alpha (no recreate)
+                val currentRoute = route
+                var visited by remember { mutableStateOf(setOf(Screen.Home.route)) }
+                LaunchedEffect(currentRoute) {
+                    if (currentRoute !in visited) visited = visited + currentRoute
+                }
+
+                Box(Modifier.fillMaxSize()) {
+                    items.forEach { screen ->
+                        if (screen.route in visited) {
+                            key(screen.route) {
+                                val selected = currentRoute == screen.route
+                                Box(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .zIndex(if (selected) 1f else 0f)
+                                        .alpha(if (selected) 1f else 0f)
+                                        .then(
+                                            if (!selected) Modifier.pointerInput(Unit) {
+                                                // block touches on hidden screens
+                                                awaitPointerEventScope {
+                                                    while (true) {
+                                                        val e = awaitPointerEvent()
+                                                        e.changes.forEach { it.consume() }
+                                                    }
+                                                }
+                                            } else Modifier
+                                        )
+                                ) {
+                                    when (screen) {
+                                        Screen.Home -> HomeScreen(vm)
+                                        Screen.Servers -> ServersScreen(vm)
+                                        Screen.Subs -> SubscriptionsScreen(vm)
+                                        Screen.Apps -> AppsScreen(vm)
+                                        Screen.Settings -> SettingsScreen(vm)
+                                    }
+                                }
+                            }
+                        }
                     }
-                ) {
-                    composable(Screen.Home.route) { HomeScreen(vm) }
-                    composable(Screen.Servers.route) { ServersScreen(vm) }
-                    composable(Screen.Subs.route) { SubscriptionsScreen(vm) }
-                    composable(Screen.Apps.route) { AppsScreen(vm) }
-                    composable(Screen.Settings.route) { SettingsScreen(vm) }
                 }
             }
 
@@ -171,13 +194,7 @@ fun VpEgsApp(vm: MainViewModel) {
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(horizontal = 12.dp, vertical = 10.dp),
-                onSelect = { s ->
-                    nav.navigate(s.route) {
-                        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
-                }
+                onSelect = { s -> route = s.route }
             )
 
             AnimatedVisibility(

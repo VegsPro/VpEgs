@@ -40,25 +40,34 @@ object Prefs {
         val raw = sp(ctx).getString("subscriptions", null) ?: return emptyList()
         return try {
             val arr = JSONArray(raw)
-            (0 until arr.length()).map { i ->
-                val o = arr.getJSONObject(i)
-                Subscription(
-                    id = o.getString("id"),
-                    name = o.getString("name"),
-                    url = o.getString("url"),
-                    lastUpdated = o.optLong("lastUpdated", System.currentTimeMillis()),
-                    autoUpdate = o.optBoolean("autoUpdate", true),
-                    updateIntervalHours = o.optInt("updateIntervalHours", 6),
-                    serversCount = o.optInt("serversCount", 0),
-                    uploadBytes = o.optLong("uploadBytes", 0),
-                    downloadBytes = o.optLong("downloadBytes", 0),
-                    totalBytes = o.optLong("totalBytes", 0),
-                    expireAt = o.optLong("expireAt", 0),
-                    announce = o.optString("announce", ""),
-                    supportUrl = o.optString("supportUrl", ""),
-                    webPageUrl = o.optString("webPageUrl", "")
-                )
+            val seen = HashSet<String>()
+            val out = ArrayList<Subscription>(arr.length())
+            for (i in 0 until arr.length()) {
+                try {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val id = o.optString("id")
+                    if (id.isBlank() || !seen.add(id)) continue
+                    out.add(
+                        Subscription(
+                            id = id,
+                            name = o.optString("name").ifBlank { "Подписка" },
+                            url = o.optString("url"),
+                            lastUpdated = o.optLong("lastUpdated", System.currentTimeMillis()),
+                            autoUpdate = o.optBoolean("autoUpdate", true),
+                            updateIntervalHours = o.optInt("updateIntervalHours", 6).coerceIn(1, 168),
+                            serversCount = o.optInt("serversCount", 0).coerceAtLeast(0),
+                            uploadBytes = o.optLong("uploadBytes", 0).coerceAtLeast(0),
+                            downloadBytes = o.optLong("downloadBytes", 0).coerceAtLeast(0),
+                            totalBytes = o.optLong("totalBytes", 0).coerceAtLeast(0),
+                            expireAt = o.optLong("expireAt", 0).coerceAtLeast(0),
+                            announce = o.optString("announce", ""),
+                            supportUrl = o.optString("supportUrl", ""),
+                            webPageUrl = o.optString("webPageUrl", "")
+                        )
+                    )
+                } catch (_: Exception) { /* isolate bad entry */ }
             }
+            out
         } catch (_: Exception) {
             emptyList()
         }
@@ -89,30 +98,42 @@ object Prefs {
         val raw = sp(ctx).getString("servers", null) ?: return emptyList()
         return try {
             val arr = JSONArray(raw)
-            (0 until arr.length()).mapNotNull { i ->
+            val seen = HashSet<String>()
+            val out = ArrayList<ServerNode>(arr.length())
+            for (i in 0 until arr.length()) {
                 try {
-                    val o = arr.getJSONObject(i)
+                    val o = arr.optJSONObject(i) ?: continue
+                    var id = o.optString("id")
+                    if (id.isBlank()) id = "srv-$i-${o.optString("address")}-${o.optInt("port")}"
+                    // Deduplicate ids — LazyColumn keys must be unique
+                    if (!seen.add(id)) {
+                        id = "$id#$i"
+                        if (!seen.add(id)) continue
+                    }
                     val proto = try {
                         Protocol.valueOf(o.optString("protocol", "VLESS"))
                     } catch (_: Exception) { Protocol.VLESS }
                     val lat = o.optInt("latencyMs", -1)
-                    ServerNode(
-                        id = o.getString("id"),
-                        name = o.getString("name"),
-                        country = o.optString("country"),
-                        flag = o.optString("flag", "🌐"),
-                        protocol = proto,
-                        latencyMs = if (!o.has("latencyMs")) null else if (lat < 0) -1 else lat,
-                        isFavorite = o.optBoolean("isFavorite", false),
-                        isSelected = o.optBoolean("isSelected", false),
-                        address = o.optString("address"),
-                        exitIp = o.optString("exitIp"),
-                        port = o.optInt("port", 443),
-                        rawConfig = o.optString("rawConfig"),
-                        subscriptionId = o.optString("subscriptionId")
+                    out.add(
+                        ServerNode(
+                            id = id,
+                            name = o.optString("name").ifBlank { o.optString("address").ifBlank { "Server" } },
+                            country = o.optString("country"),
+                            flag = o.optString("flag").ifBlank { "🌐" },
+                            protocol = proto,
+                            latencyMs = if (!o.has("latencyMs")) null else if (lat < 0) -1 else lat,
+                            isFavorite = o.optBoolean("isFavorite", false),
+                            isSelected = o.optBoolean("isSelected", false),
+                            address = o.optString("address"),
+                            exitIp = o.optString("exitIp"),
+                            port = o.optInt("port", 443).let { if (it in 1..65535) it else 443 },
+                            rawConfig = o.optString("rawConfig"),
+                            subscriptionId = o.optString("subscriptionId")
+                        )
                     )
-                } catch (_: Exception) { null }
+                } catch (_: Exception) { /* isolate */ }
             }
+            out
         } catch (_: Exception) {
             emptyList()
         }
