@@ -385,3 +385,44 @@ object Prefs {
     fun loadRoutingStamp(ctx: Context): Long = sp(ctx).getLong("routing_stamp", 0L)
 
 }
+
+
+    fun saveHapticsEnabled(ctx: Context, on: Boolean) {
+        sp(ctx).edit().putBoolean("haptics_enabled", on).apply()
+    }
+    fun loadHapticsEnabled(ctx: Context) = sp(ctx).getBoolean("haptics_enabled", true)
+
+    /** Seed RU domains once; never overwrite user list. */
+    fun ensureDefaultDomains(ctx: Context): List<String> {
+        val seeded = sp(ctx).getBoolean("ru_domains_seeded_v1", false)
+        val current = loadDomainBypass(ctx)
+        if (seeded) return current
+        val merged = (current + com.vpegs.ms.core.RuDomains.DEFAULT).map {
+            it.trim().lowercase().removePrefix("http://").removePrefix("https://").trimEnd('/')
+        }.filter { it.isNotEmpty() && '.' in it }.distinct()
+        saveDomainBypass(ctx, merged)
+        sp(ctx).edit().putBoolean("ru_domains_seeded_v1", true).apply()
+        return merged
+    }
+
+    fun restoreDefaultDomainsKeepUser(ctx: Context): List<String> {
+        val current = loadDomainBypass(ctx).toSet()
+        val defaults = com.vpegs.ms.core.RuDomains.DEFAULT.toSet()
+        val userOnly = current - defaults
+        val merged = (defaults + userOnly).toList().sorted()
+        saveDomainBypass(ctx, merged)
+        return merged
+    }
+
+    // Per-subscription overrides: JSON map subId -> { autoUpdate?, intervalHours?, pingAfterUpdate? }
+    fun saveSubOverrides(ctx: Context, json: String) {
+        sp(ctx).edit().putString("sub_overrides", json).apply()
+    }
+    fun loadSubOverrides(ctx: Context): String = sp(ctx).getString("sub_overrides", "{}") ?: "{}"
+
+    // Per-server display name overrides
+    fun saveServerNameOverrides(ctx: Context, json: String) {
+        sp(ctx).edit().putString("server_name_overrides", json).apply()
+    }
+    fun loadServerNameOverrides(ctx: Context): String =
+        sp(ctx).getString("server_name_overrides", "{}") ?: "{}"

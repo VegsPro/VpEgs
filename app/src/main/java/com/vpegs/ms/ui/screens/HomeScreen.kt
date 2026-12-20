@@ -19,6 +19,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.vpegs.ms.data.ConnState
 import com.vpegs.ms.ui.components.*
+import com.vpegs.ms.ui.components.AnimatedBytes
+import com.vpegs.ms.ui.components.AnimatedSpeed
+import com.vpegs.ms.ui.components.AnimatedText
+import com.vpegs.ms.ui.components.rememberSmoothProgress
+import com.vpegs.ms.core.Haptics
+import androidx.compose.ui.platform.LocalView
 import com.vpegs.ms.ui.components.GlassProgressBar
 import com.vpegs.ms.ui.theme.*
 import com.vpegs.ms.viewmodel.MainViewModel
@@ -119,7 +125,9 @@ fun HomeScreen(vm: MainViewModel) {
         )
 
         Spacer(Modifier.height(16.dp))
+        val view = LocalView.current
         GlassPowerButton(connected, connecting) {
+            Haptics.perform(view, if (connected) Haptics.Kind.MEDIUM else Haptics.Kind.SUCCESS)
             activity?.let { vm.prepareAndToggle(it) }
         }
         Spacer(Modifier.height(20.dp))

@@ -553,6 +553,26 @@ fun SettingsScreen(vm: MainViewModel) {
         }
         Spacer(Modifier.height(16.dp))
 
+
+        Text("Обратная связь", style = MaterialTheme.typography.titleMedium, color = GlassText)
+        Spacer(Modifier.height(8.dp))
+        GlassCard(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Тактильный отклик", style = MaterialTheme.typography.bodyLarge, color = GlassText)
+                    Text("Вибрация при нажатиях", style = MaterialTheme.typography.labelMedium, color = GlassTextMuted)
+                }
+                Switch(
+                    checked = vm.hapticsEnabled,
+                    onCheckedChange = { vm.setHapticsEnabled(it) }
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            TextButton(onClick = { vm.restoreRuDomains() }) {
+                Text("Восстановить базовые RU-домены", color = GlassPrimary)
+            }
+        }
+        Spacer(Modifier.height(16.dp))
         Text("О VpEgs", style = MaterialTheme.typography.titleMedium, color = GlassText)
         Spacer(Modifier.height(8.dp))
         GlassCard(Modifier.fillMaxWidth()) {

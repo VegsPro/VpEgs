@@ -51,6 +51,11 @@ import com.vpegs.ms.data.ServerNode
 import com.vpegs.ms.data.Subscription
 import com.vpegs.ms.ui.components.ProtocolBadge
 import com.vpegs.ms.ui.components.TrafficBadge
+import com.vpegs.ms.ui.components.ServerDetailSheet
+import com.vpegs.ms.core.Haptics
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import com.vpegs.ms.ui.theme.*
 import com.vpegs.ms.viewmodel.MainViewModel
 import com.vpegs.ms.viewmodel.ServerSort
@@ -114,6 +119,7 @@ fun ServersScreen(vm: MainViewModel) {
     }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = 8.dp)) {
+        ServerDetailHost(vm)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Серверы", style = MaterialTheme.typography.titleLarge, color = GlassText, modifier = Modifier.weight(1f))
             IconButton(onClick = { vm.reorderSubsMode = !vm.reorderSubsMode }) {
@@ -236,7 +242,10 @@ fun ServersScreen(vm: MainViewModel) {
                         showProtocol = vm.showServerProtocol,
                         showIp = vm.showServerIp,
                         isPinging = item.server.id in vm.pingingIds,
-                        onSelect = { vm.selectServer(item.server) },
+                        onSelect = {
+                            vm.selectServer(item.server)
+                        },
+                        onLong = { vm.openServerDetail(item.server) },
                         onFav = { vm.toggleFavorite(item.server.id) }
                     )
                 }
@@ -369,6 +378,7 @@ private fun SubHeader(
 }
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun RegionRow(
     server: ServerNode,
     selected: Boolean,
@@ -376,6 +386,7 @@ private fun RegionRow(
     showIp: Boolean,
     isPinging: Boolean,
     onSelect: () -> Unit,
+    onLong: () -> Unit = {},
     onFav: () -> Unit
 ) {
     val scale by animateFloatAsState(
@@ -402,7 +413,16 @@ private fun RegionRow(
                 if (selected) GlassPrimary.copy(alpha = 0.55f) else GlassBorder,
                 RoundedCornerShape(14.dp)
             )
-            .clickable(onClick = onSelect)
+            .combinedClickable(
+                onClick = {
+                    Haptics.perform(androidx.compose.ui.platform.LocalView.current, Haptics.Kind.MEDIUM)
+                    onSelect()
+                },
+                onLongClick = {
+                    Haptics.perform(androidx.compose.ui.platform.LocalView.current, Haptics.Kind.LIGHT)
+                    onLong()
+                }
+            )
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .alpha(if (dead) 0.7f else 1f),
         verticalAlignment = Alignment.CenterVertically
@@ -482,4 +502,20 @@ private fun RegionRow(
             )
         }
     }
+}
+
+@Composable
+fun ServerDetailHost(vm: MainViewModel) {
+    val target = vm.serverDetailTarget ?: return
+    val cfg = try {
+        // configs not exposed; use rawConfig
+        target.rawConfig
+    } catch (_: Exception) { null }
+    ServerDetailSheet(
+        server = target,
+        configJson = cfg,
+        onDismiss = { vm.closeServerDetail() },
+        onRename = { vm.renameServer(target.id, it) },
+        onSelect = { vm.selectServer(target) }
+    )
 }

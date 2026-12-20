@@ -115,6 +115,9 @@ class MainViewModel : ViewModel() {
 
     var appProxyList by mutableStateOf<List<AppProxyItem>>(emptyList())
     var domainBypassList by mutableStateOf<List<String>>(emptyList())
+    var hapticsEnabled by mutableStateOf(true)
+    var serverDetailTarget by mutableStateOf<com.vpegs.ms.data.ServerNode?>(null)
+    var subSettingsTarget by mutableStateOf<com.vpegs.ms.data.Subscription?>(null)
     var adWhitelist by mutableStateOf<List<String>>(emptyList())
     var adListInfo by mutableStateOf("список: встроенный")
     var adListUpdating by mutableStateOf(false)
@@ -255,7 +258,8 @@ class MainViewModel : ViewModel() {
                 }
             }
 
-            domainBypassList = Prefs.loadDomainBypass(ctx)
+            domainBypassList = Prefs.ensureDefaultDomains(ctx)
+            hapticsEnabled = Prefs.loadHapticsEnabled(ctx)
             adWhitelist = Prefs.loadAdWhitelist(ctx)
             adListInfo = com.vpegs.ms.core.AdBlockEngine.lastUpdateInfo(ctx)
             showBuiltinServers = Prefs.loadShowBuiltin(ctx)
@@ -1528,6 +1532,19 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
         }
         lastForegroundRefresh = now
         refreshAllSubscriptionsFromNetwork(silent = true, onlyAuto = false)
+        // Soft ping of selected server after resume (non-blocking)
+        viewModelScope.launch {
+            delay(1500)
+            val s = selectedServer ?: return@launch
+            try {
+                val ms = withContext(Dispatchers.IO) { tcpPing(s.address, s.port) }
+                if (ms != null) {
+                    servers = servers.map { if (it.id == s.id) it.copy(latencyMs = ms) else it }
+                    selectedServer = selectedServer?.copy(latencyMs = ms)
+                    lastPingMs = ms
+                }
+            } catch (_: Exception) {}
+        }
     }
 
     fun refreshSubscription(id: String) {
@@ -2047,6 +2064,71 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
         updateDownloaded = false
         updateApkPath = null
         showUpdateBanner = false
+    }
+
+    fun setHapticsEnabled(on: Boolean) {
+        hapticsEnabled = on
+        appContext?.let { Prefs.saveHapticsEnabled(it, on) }
+    }
+
+    fun restoreRuDomains() {
+        val ctx = appContext ?: return
+        domainBypassList = Prefs.restoreDefaultDomainsKeepUser(ctx)
+        workStatus = "Базовые RU-домены восстановлены"
+    }
+
+    fun openServerDetail(s: com.vpegs.ms.data.ServerNode) {
+        serverDetailTarget = s
+    }
+    fun closeServerDetail() { serverDetailTarget = null }
+
+    fun openSubSettings(sub: com.vpegs.ms.data.Subscription) {
+        subSettingsTarget = sub
+    }
+    fun closeSubSettings() { subSettingsTarget = null }
+
+    fun applySubOverride(subId: String, autoUpdate: Boolean?, intervalHours: Int?, pingAfter: Boolean?) {
+        val ctx = appContext ?: return
+        try {
+            val obj = org.json.JSONObject(Prefs.loadSubOverrides(ctx))
+            val entry = obj.optJSONObject(subId) ?: org.json.JSONObject()
+            if (autoUpdate != null) entry.put("autoUpdate", autoUpdate)
+            if (intervalHours != null) entry.put("intervalHours", intervalHours)
+            if (pingAfter != null) entry.put("pingAfter", pingAfter)
+            entry.put("custom", true)
+            obj.put(subId, entry)
+            Prefs.saveSubOverrides(ctx, obj.toString())
+            // apply autoUpdate to subscription model
+            if (autoUpdate != null) {
+                subscriptions = subscriptions.map {
+                    if (it.id == subId) it.copy(autoUpdate = autoUpdate) else it
+                }
+                persist()
+            }
+        } catch (_: Exception) {}
+    }
+
+    fun resetSubOverride(subId: String) {
+        val ctx = appContext ?: return
+        try {
+            val obj = org.json.JSONObject(Prefs.loadSubOverrides(ctx))
+            obj.remove(subId)
+            Prefs.saveSubOverrides(ctx, obj.toString())
+        } catch (_: Exception) {}
+    }
+
+    fun renameServer(id: String, newName: String) {
+        val name = newName.trim()
+        if (name.isEmpty()) return
+        servers = servers.map { if (it.id == id) it.copy(name = name) else it }
+        if (selectedServer?.id == id) selectedServer = selectedServer?.copy(name = name)
+        val ctx = appContext ?: return
+        try {
+            val obj = org.json.JSONObject(Prefs.loadServerNameOverrides(ctx))
+            obj.put(id, name)
+            Prefs.saveServerNameOverrides(ctx, obj.toString())
+        } catch (_: Exception) {}
+        persist()
     }
 
 }
