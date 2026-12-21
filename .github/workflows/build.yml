@@ -52,7 +52,6 @@ jobs:
       - name: Bump versionCode to run number
         run: |
           sed -i "s/versionCode = .*/versionCode = ${{ github.run_number }}/" app/build.gradle.kts
-          # Keep major.minor from file; only ensure versionCode matches run for unique updates
           grep -E "versionCode|versionName" app/build.gradle.kts
       - name: Assemble debug APK
         env:
@@ -63,15 +62,27 @@ jobs:
           set -e
           APK=app/build/outputs/apk/debug/app-debug.apk
           test -f "$APK"
-          # zipalign
-          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f -p 4 "$APK" "$APK.aligned"
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          # Remove old signature blocks so apksigner can write a clean multi-scheme sign
+          zip -d "$APK" 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/MANIFEST.MF' 2>/dev/null || true
+          "$BT/zipalign" -f -p 4 "$APK" "$APK.aligned"
           mv "$APK.aligned" "$APK"
-          # sign with all schemes
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign             --ks keystore/vpegs-debug.jks             --ks-pass pass:vpegsdebug             --key-pass pass:vpegsdebug             --ks-key-alias vpegs             --v1-signing-enabled true             --v2-signing-enabled true             --v3-signing-enabled true             "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          "$BT/apksigner" sign \
+            --ks keystore/vpegs-debug.jks \
+            --ks-pass pass:vpegsdebug \
+            --key-pass pass:vpegsdebug \
+            --ks-key-alias vpegs \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --min-sdk-version 29 \
+            "$APK"
+          VERIFY=$("$BT/apksigner" verify --verbose "$APK" 2>&1)
+          echo "$VERIFY"
+          echo "$VERIFY" | grep -F "Verified using v1 scheme (JAR signing): true"
+          echo "$VERIFY" | grep -F "Verified using v2 scheme (APK Signature Scheme v2): true"
           unzip -t "$APK" | tail -3
           ls -lh "$APK"
-
       - uses: actions/upload-artifact@v4
         with:
           name: VpEgs-APK
@@ -85,7 +96,7 @@ jobs:
           name: VpEgs v${{ github.run_number }}
           body: |
             versionCode=${{ github.run_number }}
-            versionName=1.9.${{ github.run_number }}
+            Signed with v1+v2+v3
           files: app/build/outputs/apk/debug/app-debug.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
