@@ -90,6 +90,7 @@ class MainViewModel : ViewModel() {
     var livePingEnabled by mutableStateOf(true)
     var livePingIntervalSec by mutableStateOf(30)
     var showNotifPrompt by mutableStateOf(false)
+    var pendingNotifServiceStart by mutableStateOf(false)
     var notifMode by mutableStateOf("always")
     var bootRestoreNotif by mutableStateOf(true)
     var bootRestoreVpn by mutableStateOf(false)
