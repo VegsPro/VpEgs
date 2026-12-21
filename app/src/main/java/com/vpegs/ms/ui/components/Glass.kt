@@ -338,27 +338,44 @@ fun GlassProgressBar(
     modifier: Modifier = Modifier,
     label: String? = null
 ) {
+    val anim by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = androidx.compose.animation.core.tween(420),
+        label = "progress"
+    )
     Column(modifier.fillMaxWidth()) {
         if (!label.isNullOrBlank()) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = GlassTextMuted)
             Spacer(Modifier.height(6.dp))
         }
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(6.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(GlassBorder.copy(alpha = 0.5f))
-        ) {
+        if (progress <= 0.02f && !label.isNullOrBlank()) {
+            // Indeterminate-style thin pulse when percent unknown
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp)),
+                color = GlassPrimary,
+                trackColor = GlassBorder.copy(alpha = 0.5f)
+            )
+        } else {
             Box(
                 Modifier
-                    .fillMaxWidth(progress.coerceIn(0f, 1f))
-                    .fillMaxHeight()
+                    .fillMaxWidth()
+                    .height(6.dp)
                     .clip(RoundedCornerShape(3.dp))
-                    .background(
-                        Brush.horizontalGradient(listOf(GlassPrimary, GlassAccent))
-                    )
-            )
+                    .background(GlassBorder.copy(alpha = 0.5f))
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(anim)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(
+                            Brush.horizontalGradient(listOf(GlassPrimary, GlassAccent))
+                        )
+                )
+            }
         }
     }
 }

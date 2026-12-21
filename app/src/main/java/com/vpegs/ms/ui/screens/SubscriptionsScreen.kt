@@ -50,7 +50,11 @@ fun SubscriptionsScreen(vm: MainViewModel) {
             IconButton(onClick = { vm.subscriptions.forEach { vm.refreshSubscription(it.id) } }) { Icon(Icons.Default.Refresh, null, tint = GlassPrimary) }
             IconButton(onClick = { showAdd = true }) { Icon(Icons.Default.Add, null, tint = GlassAccent) }
         }
-        if (vm.workProgress > 0f || vm.workStatus.isNotBlank()) {
+        androidx.compose.animation.AnimatedVisibility(
+            visible = vm.workProgress > 0f || vm.workStatus.isNotBlank(),
+            enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()
+        ) {
             GlassProgressBar(vm.workProgress, Modifier.padding(bottom = 8.dp), label = vm.workStatus.ifBlank { null })
         }
         Spacer(Modifier.height(8.dp))

@@ -757,6 +757,12 @@ class MainViewModel : ViewModel() {
                 if (!bestAllowRu) {
                     list = list.filter { !looksRussian(it) }
                 }
+                // Only candidates with a real config blob
+                list = list.filter { s ->
+                    val c = configByServerId[s.id]
+                    !c.isNullOrBlank()
+                }
+
                 if (list.isEmpty()) {
                     bestScanStatus = "Нет серверов по фильтрам «Лучший»"
                     workStatus = bestScanStatus
@@ -1223,7 +1229,7 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
         }
     }
     fun updateBgUpdateHours(h: Int) {
-        bgUpdateHours = h.coerceIn(1, 24)
+        bgUpdateHours = h.coerceIn(1, 48)
         appContext?.let {
             Prefs.saveBgUpdate(it, bgUpdateEnabled, bgUpdateHours)
             com.vpegs.ms.worker.SubUpdateWorker.schedule(it, bgUpdateHours, bgUpdateEnabled)
@@ -2125,63 +2131,109 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
 
 
     fun checkForAppUpdate(ctx: Context) {
+        if (updateChecking || updateDownloading) {
+            workStatus = if (updateDownloading) "Загрузка обновления…" else "Проверка обновлений…"
+            return
+        }
         viewModelScope.launch {
             updateChecking = true
             workStatus = "Проверка обновлений…"
+            workProgress = 0.08f
             try {
+                // Keep valid cache for current/newer codes; only prune older leftovers
                 AppUpdater.deleteCached(ctx, BuildConfig.VERSION_CODE)
-                val remote = withContext(Dispatchers.IO) { AppUpdater.fetchLatest() }
+                val remote = withContext(Dispatchers.IO) {
+                    try {
+                        AppUpdater.fetchLatest()
+                    } catch (e: Exception) {
+                        com.vpegs.ms.core.DebugLog.e("fetchLatest", e)
+                        null
+                    }
+                }
                 if (remote == null) {
-                    workStatus = "Не удалось проверить обновления"
-                    kotlinx.coroutines.delay(900)
+                    workStatus = "Не удалось проверить обновления (сеть/GitHub)"
+                    workProgress = 0f
+                    kotlinx.coroutines.delay(1800)
                     workStatus = ""
                     return@launch
                 }
                 if (!AppUpdater.isNewer(remote)) {
                     updateAvailable = false
                     showUpdateBanner = false
-                    updateDownloaded = false
-                    updateApkPath = null
-                    workStatus = "Установлена актуальная версия"
-                    kotlinx.coroutines.delay(800)
+                    workStatus = "Установлена актуальная версия (${BuildConfig.VERSION_NAME})"
+                    workProgress = 1f
+                    kotlinx.coroutines.delay(1600)
                     workStatus = ""
+                    workProgress = 0f
                     return@launch
                 }
                 updateVersionCode = remote.versionCode
                 updateVersionName = remote.versionName
                 updateAvailable = true
+                workStatus = "Найдено обновление: ${remote.versionName}"
+                workProgress = 0.35f
 
-                if (AppUpdater.isDismissed(ctx, remote.versionCode) ||
-                    !AppUpdater.canOfferInstall(ctx, remote.versionCode)
-                ) {
-                    showUpdateBanner = false
-                    if (AppUpdater.hasCachedApk(ctx, remote.versionCode)) {
-                        updateDownloaded = true
-                        updateApkPath = AppUpdater.apkFile(ctx, remote.versionCode).absolutePath
-                    }
-                    return@launch
-                }
-
-                showUpdateBanner = true
                 if (AppUpdater.hasCachedApk(ctx, remote.versionCode)) {
                     updateDownloaded = true
                     updateDownloading = false
                     updateProgress = 1f
                     updateApkPath = AppUpdater.apkFile(ctx, remote.versionCode).absolutePath
+                    showUpdateBanner = !AppUpdater.isDismissed(ctx, remote.versionCode)
+                    workStatus = "Обновление уже загружено"
+                    workProgress = 1f
+                    kotlinx.coroutines.delay(1400)
+                    workStatus = ""
+                    workProgress = 0f
                     return@launch
                 }
+
+                if (AppUpdater.isDismissed(ctx, remote.versionCode) &&
+                    !AppUpdater.canOfferInstall(ctx, remote.versionCode)
+                ) {
+                    showUpdateBanner = false
+                    workStatus = "Обновление ${remote.versionName} доступно (в настройках)"
+                    workProgress = 1f
+                    kotlinx.coroutines.delay(1600)
+                    workStatus = ""
+                    workProgress = 0f
+                    return@launch
+                }
+
+                showUpdateBanner = true
                 updateChecking = false
                 updateDownloading = true
                 updateProgress = 0f
-                val file = AppUpdater.download(ctx, remote) { p -> updateProgress = p }
+                workStatus = "Загрузка обновления…"
+                workProgress = 0.45f
+                val file = withContext(Dispatchers.IO) {
+                    AppUpdater.download(ctx, remote) { p ->
+                        updateProgress = p
+                        workProgress = 0.45f + p * 0.5f
+                    }
+                }
                 updateDownloading = false
                 if (file != null) {
                     updateDownloaded = true
                     updateApkPath = file.absolutePath
                     updateProgress = 1f
+                    workStatus = "Обновление загружено"
+                    workProgress = 1f
+                } else {
+                    workStatus = "Не удалось скачать обновление"
+                    workProgress = 0f
                 }
+                kotlinx.coroutines.delay(1600)
+                workStatus = ""
+                workProgress = 0f
+            } catch (e: Exception) {
+                com.vpegs.ms.core.DebugLog.e("checkForAppUpdate", e)
+                workStatus = "Ошибка: ${e.message?.take(50) ?: "неизвестно"}"
+                workProgress = 0f
+                kotlinx.coroutines.delay(1800)
+                workStatus = ""
             } finally {
                 updateChecking = false
+                updateDownloading = false
             }
         }
     }

@@ -296,13 +296,20 @@ fun SettingsScreen(vm: MainViewModel) {
             Spacer(Modifier.height(8.dp))
             OutlinedButton(
                 onClick = { vm.checkForAppUpdate(ctx) },
+                enabled = !vm.updateChecking && !vm.updateDownloading,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                if (vm.updateDownloading) {
+                if (vm.updateChecking || vm.updateDownloading) {
                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(8.dp))
                 }
-                Text(if (vm.updateDownloading) "Проверка…" else "Проверить обновление")
+                Text(
+                    when {
+                        vm.updateDownloading -> "Загрузка…"
+                        vm.updateChecking -> "Проверка…"
+                        else -> "Проверить обновление"
+                    }
+                )
             }
             Text("Версия ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", color = GlassTextMuted)
             Spacer(Modifier.height(8.dp))

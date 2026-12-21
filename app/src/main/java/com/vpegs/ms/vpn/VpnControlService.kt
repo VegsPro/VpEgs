@@ -97,9 +97,10 @@ class VpnControlService : Service() {
         val sel = Prefs.loadSelectedId(this)
         val servers = Prefs.loadServers(this)
         val s = servers.find { it.id == sel } ?: servers.firstOrNull { it.isSelected } ?: servers.firstOrNull()
-        val conf = s?.let { Prefs.loadConfigs(this)[it.id] }
+        val configs = Prefs.loadConfigs(this)
+        val conf = s?.let { resolveConfig(it.id, configs) }
         if (s == null || conf.isNullOrBlank()) {
-            postStatus("Нет выбранного сервера")
+            postStatus("Нет выбранного сервера или конфига")
             return
         }
         postStatus("Подключение…", serverLabel(s))
@@ -147,32 +148,53 @@ class VpnControlService : Service() {
                     })
                     delay(700)
                 }
-                val best = withContext(Dispatchers.IO) { pickBest() }
+                val ranked = withContext(Dispatchers.IO) { pickBestRanked() }
                 if (bestCancel.get()) {
                     postStatus("Отменено")
                     return@launch
                 }
-                if (best == null) {
-                    postStatus("Нет доступных серверов")
+                if (ranked.isEmpty()) {
+                    postStatus("Нет доступных серверов с конфигом")
                     delay(2000)
                     postStatus()
                     return@launch
                 }
-                Prefs.saveSelectedId(this@VpnControlService, best.id)
-                val conf = Prefs.loadConfigs(this@VpnControlService)[best.id]
-                if (conf.isNullOrBlank()) {
-                    postStatus("Нет конфига для ${best.name}")
+                // Pick first candidate that still has a real config blob
+                var chosen: com.vpegs.ms.data.ServerNode? = null
+                var conf: String? = null
+                val configs = Prefs.loadConfigs(this@VpnControlService)
+                for (cand in ranked) {
+                    if (bestCancel.get()) break
+                    val c = resolveConfig(cand.id, configs)
+                    if (!c.isNullOrBlank()) {
+                        chosen = cand
+                        conf = c
+                        break
+                    }
+                }
+                if (chosen == null || conf.isNullOrBlank()) {
+                    postStatus("Нет серверов с рабочим конфигом")
+                    delay(2000)
+                    postStatus()
                     return@launch
                 }
-                postProgress("Подключение к ${best.name}…", 1, 1, serverLabel(best), best.latencyMs)
+                // Persist selection only after config is verified
+                Prefs.saveSelectedId(this@VpnControlService, chosen.id)
+                Prefs.saveServers(
+                    this@VpnControlService,
+                    Prefs.loadServers(this@VpnControlService).map {
+                        it.copy(isSelected = it.id == chosen.id, latencyMs = if (it.id == chosen.id) chosen.latencyMs else it.latencyMs)
+                    }
+                )
+                postProgress("Подключение к ${chosen.name}…", 1, 1, serverLabel(chosen), chosen.latencyMs)
                 startForegroundService(Intent(this@VpnControlService, VpEgsVpnService::class.java).apply {
                     action = VpEgsVpnService.ACTION_CONNECT
-                    putExtra(VpEgsVpnService.EXTRA_SERVER_NAME, serverLabel(best))
+                    putExtra(VpEgsVpnService.EXTRA_SERVER_NAME, serverLabel(chosen))
                     putExtra(VpEgsVpnService.EXTRA_CONFIG_JSON, conf)
                 })
                 delay(1800)
-                VpEgsVpnService.lastLivePingMs = best.latencyMs
-                postStatus(server = serverLabel(best), ping = best.latencyMs)
+                VpEgsVpnService.lastLivePingMs = chosen.latencyMs
+                postStatus(server = serverLabel(chosen), ping = chosen.latencyMs)
                 startLivePingIfNeeded()
             } catch (e: Exception) {
                 DebugLog.e("control best", e)
@@ -183,8 +205,26 @@ class VpnControlService : Service() {
         }
     }
 
-    private suspend fun pickBest(): ServerNode? {
-        var list = Prefs.loadServers(this)
+    /** Resolve config from prefs map or SecureStore fallback. */
+    private fun resolveConfig(id: String, configs: Map<String, String>): String? {
+        val fromPrefs = configs[id]
+        if (!fromPrefs.isNullOrBlank()) return fromPrefs
+        return try {
+            com.vpegs.ms.data.SecureStore.getConfig(this, id)?.takeIf { it.isNotBlank() }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Rank reachable servers that already have a stored config.
+     * Same filters as MainViewModel.selectBestServer (subs / RU).
+     */
+    private suspend fun pickBestRanked(): List<ServerNode> {
+        val configs = Prefs.loadConfigs(this)
+        var list = Prefs.loadServers(this).filter { s ->
+            !resolveConfig(s.id, configs).isNullOrBlank()
+        }
         if (!Prefs.loadBestAllSubs(this)) {
             val ids = Prefs.loadBestSubIds(this)
             if (ids.isNotEmpty()) list = list.filter { it.subscriptionId in ids }
@@ -195,7 +235,7 @@ class VpnControlService : Service() {
                 !n.contains("russia") && !n.contains("москв") && !it.flag.contains("🇷🇺")
             }
         }
-        if (list.isEmpty()) return null
+        if (list.isEmpty()) return emptyList()
         val total = list.size
         val done = AtomicInteger(0)
         val sem = Semaphore(8)
@@ -219,7 +259,7 @@ class VpnControlService : Service() {
                 }
             }.awaitAll()
         }
-        return results.minByOrNull { it.latencyMs ?: Int.MAX_VALUE }
+        return results.sortedBy { it.latencyMs ?: Int.MAX_VALUE }
     }
 
     private fun tcpPing(host: String, port: Int, timeoutMs: Int = 2500): Int? {

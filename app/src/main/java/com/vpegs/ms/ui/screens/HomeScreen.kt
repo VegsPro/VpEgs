@@ -281,10 +281,20 @@ fun HomeScreen(vm: MainViewModel) {
             BestSettingsDialog(vm)
         }
 
-        if (vm.workProgress > 0f || vm.workStatus.isNotBlank()) {
-            Spacer(Modifier.height(12.dp))
-            GlassCard(Modifier.fillMaxWidth()) {
-                GlassProgressBar(vm.workProgress, label = vm.workStatus.ifBlank { null })
+        androidx.compose.animation.AnimatedVisibility(
+            visible = vm.workProgress > 0f || vm.workStatus.isNotBlank(),
+            enter = androidx.compose.animation.expandVertically(
+                animationSpec = androidx.compose.animation.core.tween(280)
+            ) + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)),
+            exit = androidx.compose.animation.shrinkVertically(
+                animationSpec = androidx.compose.animation.core.tween(220)
+            ) + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180))
+        ) {
+            Column {
+                Spacer(Modifier.height(12.dp))
+                GlassCard(Modifier.fillMaxWidth()) {
+                    GlassProgressBar(vm.workProgress, label = vm.workStatus.ifBlank { null })
+                }
             }
         }
 
