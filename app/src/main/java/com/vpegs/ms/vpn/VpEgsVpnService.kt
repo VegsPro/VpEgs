@@ -281,7 +281,7 @@ class VpEgsVpnService : VpnService() {
         }
 
         isConnected = true
-                connectedSinceMs = System.currentTimeMillis()
+                Companion.connectedSinceMs = System.currentTimeMillis()
         lastError = null
         currentServerName = serverName
         currentConfigJson = configJson
@@ -389,16 +389,16 @@ class VpEgsVpnService : VpnService() {
         val showPing = com.vpegs.ms.data.Prefs.loadNotifShowPing(this)
         val btnToggle = com.vpegs.ms.data.Prefs.loadNotifBtnToggle(this)
         val btnBest = com.vpegs.ms.data.Prefs.loadNotifBtnBest(this)
-        val title = if (isConnected) "VpEgs — VPN подключён" else "VpEgs — VPN"
+        val title = if (Companion.isConnected) "VpEgs — VPN подключён" else "VpEgs — VPN"
         val body = buildString {
             if (showServer && server.isNotBlank()) append(server)
             if (detail.isNotBlank()) {
                 if (isNotEmpty()) append("\n")
                 append(detail)
             }
-            if (showPing && lastLivePingMs != null) {
+            if (showPing && Companion.lastLivePingMs != null) {
                 if (isNotEmpty()) append("\n")
-                append("Пинг: ${lastLivePingMs} ms")
+                append("Пинг: ${Companion.lastLivePingMs} ms")
             }
         }.ifBlank { detail.ifBlank { server } }
         val b = NotificationCompat.Builder(this, CHANNEL_ID)
@@ -407,11 +407,11 @@ class VpEgsVpnService : VpnService() {
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setContentIntent(pi)
-            .setOngoing(isConnected)
+            .setOngoing(Companion.isConnected)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
         if (btnToggle) {
-            if (isConnected) b.addAction(0, "Стоп", stopPi)
+            if (Companion.isConnected) b.addAction(0, "Стоп", stopPi)
             else {
                 val startPi = PendingIntent.getBroadcast(
                     this, 3, Intent(this, VpnNotifActions::class.java).setAction(VpnNotifActions.ACTION_START),
@@ -447,5 +447,7 @@ class VpEgsVpnService : VpnService() {
         @Volatile var lastHandshakeOk: Long = 0L
         @Volatile var currentServerName: String? = null
         @Volatile var currentConfigJson: String? = null
+        @Volatile var lastLivePingMs: Int? = null
+        @Volatile var connectedSinceMs: Long = 0L
     }
 }
