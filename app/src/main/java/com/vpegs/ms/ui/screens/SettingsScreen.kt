@@ -554,6 +554,56 @@ fun SettingsScreen(vm: MainViewModel) {
         Spacer(Modifier.height(16.dp))
 
 
+
+        Text("Управление и уведомления", style = MaterialTheme.typography.titleMedium, color = GlassText)
+        Spacer(Modifier.height(8.dp))
+        val nctx = androidx.compose.ui.platform.LocalContext.current
+        GlassCard(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Расширенное уведомление VPN", color = GlassText)
+                    Text("Сервер, пинг и кнопки в шторке", style = MaterialTheme.typography.labelMedium, color = GlassTextMuted)
+                }
+                Switch(checked = vm.notifEnabled, onCheckedChange = {
+                    vm.notifEnabled = it
+                    com.vpegs.ms.data.Prefs.saveNotifEnabled(nctx, it)
+                })
+            }
+            if (vm.notifEnabled) {
+                Spacer(Modifier.height(8.dp))
+                SettingsRowSwitch("Показывать сервер", vm.notifShowServer) {
+                    vm.notifShowServer = it; com.vpegs.ms.data.Prefs.saveNotifShowServer(nctx, it)
+                }
+                SettingsRowSwitch("Показывать пинг", vm.notifShowPing) {
+                    vm.notifShowPing = it; com.vpegs.ms.data.Prefs.saveNotifShowPing(nctx, it)
+                }
+                SettingsRowSwitch("Кнопка Старт/Стоп", vm.notifBtnToggle) {
+                    vm.notifBtnToggle = it; com.vpegs.ms.data.Prefs.saveNotifBtnToggle(nctx, it)
+                }
+                SettingsRowSwitch("Кнопка «Лучший»", vm.notifBtnBest) {
+                    vm.notifBtnBest = it; com.vpegs.ms.data.Prefs.saveNotifBtnBest(nctx, it)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            SettingsRowSwitch("Автоподключение после «Лучший»", vm.autoConnectBest) {
+                vm.autoConnectBest = it; com.vpegs.ms.data.Prefs.saveAutoConnectBest(nctx, it)
+            }
+            SettingsRowSwitch("Живой пинг в фоне", vm.livePingEnabled) {
+                vm.livePingEnabled = it; com.vpegs.ms.data.Prefs.saveLivePingEnabled(nctx, it)
+            }
+            if (vm.livePingEnabled) {
+                Text("Интервал пинга: ${vm.livePingIntervalSec} с", style = MaterialTheme.typography.labelMedium, color = GlassTextMuted)
+                Slider(
+                    value = vm.livePingIntervalSec.toFloat(),
+                    onValueChange = {
+                        vm.livePingIntervalSec = it.toInt().coerceIn(5, 120)
+                        com.vpegs.ms.data.Prefs.saveLivePingInterval(nctx, vm.livePingIntervalSec)
+                    },
+                    valueRange = 5f..120f
+                )
+            }
+        }
+        Spacer(Modifier.height(16.dp))
         Text("Обратная связь", style = MaterialTheme.typography.titleMedium, color = GlassText)
         Spacer(Modifier.height(8.dp))
         GlassCard(Modifier.fillMaxWidth()) {
@@ -637,5 +687,14 @@ private fun Info(icon: ImageVector, title: String, sub: String) {
             Text(title, style = MaterialTheme.typography.bodyLarge, color = GlassText)
             Text(sub, style = MaterialTheme.typography.labelMedium, color = GlassTextMuted)
         }
+    }
+}
+
+
+@Composable
+private fun SettingsRowSwitch(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, color = GlassText, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Switch(checked = checked, onCheckedChange = onChange)
     }
 }

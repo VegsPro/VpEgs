@@ -132,6 +132,16 @@
             tools:replace="android:screenOrientation" />
     
         <receiver
+            android:name=".vpn.VpnNotifActions"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.vpegs.ms.NOTIF_STOP" />
+                <action android:name="com.vpegs.ms.NOTIF_START" />
+                <action android:name="com.vpegs.ms.NOTIF_BEST" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
             android:name=".worker.BootReceiver"
             android:enabled="true"
             android:exported="true">

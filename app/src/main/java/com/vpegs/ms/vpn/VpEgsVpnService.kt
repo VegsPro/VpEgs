@@ -281,6 +281,7 @@ class VpEgsVpnService : VpnService() {
         }
 
         isConnected = true
+                connectedSinceMs = System.currentTimeMillis()
         lastError = null
         currentServerName = serverName
         currentConfigJson = configJson
@@ -376,13 +377,58 @@ class VpEgsVpnService : VpnService() {
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle(getString(R.string.vpn_notification_title))
-            .setContentText("$server · $detail")
+        val stopPi = PendingIntent.getBroadcast(
+            this, 1, Intent(this, VpnNotifActions::class.java).setAction(VpnNotifActions.ACTION_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val bestPi = PendingIntent.getBroadcast(
+            this, 2, Intent(this, VpnNotifActions::class.java).setAction(VpnNotifActions.ACTION_BEST),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val showServer = com.vpegs.ms.data.Prefs.loadNotifShowServer(this)
+        val showPing = com.vpegs.ms.data.Prefs.loadNotifShowPing(this)
+        val btnToggle = com.vpegs.ms.data.Prefs.loadNotifBtnToggle(this)
+        val btnBest = com.vpegs.ms.data.Prefs.loadNotifBtnBest(this)
+        val title = if (isConnected) "VpEgs — VPN подключён" else "VpEgs — VPN"
+        val body = buildString {
+            if (showServer && server.isNotBlank()) append(server)
+            if (detail.isNotBlank()) {
+                if (isNotEmpty()) append("\n")
+                append(detail)
+            }
+            if (showPing && lastLivePingMs != null) {
+                if (isNotEmpty()) append("\n")
+                append("Пинг: ${lastLivePingMs} ms")
+            }
+        }.ifBlank { detail.ifBlank { server } }
+        val b = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setContentIntent(pi)
-            .setOngoing(true)
-            .build()
+            .setOngoing(isConnected)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+        if (btnToggle) {
+            if (isConnected) b.addAction(0, "Стоп", stopPi)
+            else {
+                val startPi = PendingIntent.getBroadcast(
+                    this, 3, Intent(this, VpnNotifActions::class.java).setAction(VpnNotifActions.ACTION_START),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                b.addAction(0, "Старт", startPi)
+            }
+        }
+        if (btnBest) b.addAction(0, "Лучший", bestPi)
+        return b.build()
+    }
+
+    fun refreshNotification(server: String = currentServerName ?: "", detail: String = "") {
+        try {
+            val nm = getSystemService(NotificationManager::class.java)
+            nm?.notify(NOTIFICATION_ID, buildNotification(server, detail))
+        } catch (_: Exception) {}
     }
 
     companion object {

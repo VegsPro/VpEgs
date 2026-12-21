@@ -311,7 +311,7 @@ fun AppsScreen(vm: MainViewModel) {
                         onToggle = { showAds = !showAds }
                     ) {
                         Text(
-                            "Сетевой блок (компактный список доменов). Без тяжёлых списков — без лагов.",
+                            "Блокировка рекламы и трекеров в выбранных приложениях",
                             style = MaterialTheme.typography.labelSmall,
                             color = GlassTextMuted
                         )

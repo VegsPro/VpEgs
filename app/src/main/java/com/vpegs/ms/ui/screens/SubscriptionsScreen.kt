@@ -67,7 +67,8 @@ fun SubscriptionsScreen(vm: MainViewModel) {
                     onRefresh = {
                         if (builtin) vm.refreshBuiltInConfigs()
                         else vm.refreshSubscription(sub.id)
-                    }
+                    },
+                    isRefreshing = sub.id in vm.refreshingSubIds
                 )
             }
         }
@@ -196,7 +197,8 @@ private fun SubCard(
     onDelete: () -> Unit,
     onEdit: () -> Unit,
     onSettings: () -> Unit,
-    onRefresh: () -> Unit = {}
+    onRefresh: () -> Unit = {},
+    isRefreshing: Boolean = false
 ) {
     val fmt = remember { SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()) }
     val used = sub.uploadBytes + sub.downloadBytes
@@ -219,10 +221,14 @@ private fun SubCard(
                 )
             }
             IconButton(onClick = onSettings) {
-                Icon(Icons.Default.Settings, "Настройки", tint = GlassAccent)
+                Icon(Icons.Default.Settings, "Настройки", tint = GlassTextMuted)
             }
-            IconButton(onClick = onRefresh) {
-                Icon(Icons.Default.Refresh, "Обновить", tint = GlassPrimary)
+            IconButton(onClick = onRefresh, enabled = !isRefreshing) {
+                if (isRefreshing) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = GlassPrimary)
+                } else {
+                    Icon(Icons.Default.Refresh, "Обновить", tint = GlassPrimary)
+                }
             }
             if (!builtin) {
                 IconButton(onClick = onEdit) {

@@ -1,5 +1,7 @@
 package com.vpegs.ms
 
+import android.content.Intent
+
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -58,9 +60,21 @@ val BottomBarContentPad = 108.dp
 class MainActivity : ComponentActivity() {
     private var appVm: MainViewModel? = null
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val runBest = intent.getBooleanExtra("run_best", false)
+        val autoConnect = intent.getBooleanExtra("auto_connect", false)
+        if (runBest) appVm?.selectBestServer(this)
+        else if (autoConnect) appVm?.prepareAndToggle(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Handle notification actions
+        val runBest = intent?.getBooleanExtra("run_best", false) == true
+        val autoConnect = intent?.getBooleanExtra("auto_connect", false) == true
         setContent {
             val vm: MainViewModel = viewModel()
             LaunchedEffect(Unit) {
@@ -99,6 +113,13 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             ) {
+                LaunchedEffect(runBest, autoConnect) {
+                    if (runBest || autoConnect) {
+                        kotlinx.coroutines.delay(500)
+                        if (runBest) vm.selectBestServer(this@MainActivity)
+                        else if (autoConnect) vm.prepareAndToggle(this@MainActivity)
+                    }
+                }
                 VpEgsApp(vm)
             }
         }

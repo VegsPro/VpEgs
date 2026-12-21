@@ -78,6 +78,18 @@ class MainViewModel : ViewModel() {
     var workProgress by mutableStateOf(0f)
         private set
     var workStatus by mutableStateOf("")
+    var refreshingSubIds by mutableStateOf<Set<String>>(emptySet())
+    var autoConnectBest by mutableStateOf(true)
+    var notifEnabled by mutableStateOf(true)
+    var notifShowServer by mutableStateOf(true)
+    var notifShowPing by mutableStateOf(true)
+    var notifShowSpeed by mutableStateOf(true)
+    var notifShowDuration by mutableStateOf(true)
+    var notifBtnToggle by mutableStateOf(true)
+    var notifBtnBest by mutableStateOf(true)
+    var livePingEnabled by mutableStateOf(true)
+    var livePingIntervalSec by mutableStateOf(30)
+
         private set
 
     // In-app update (GitHub Releases)
@@ -260,6 +272,16 @@ class MainViewModel : ViewModel() {
 
             domainBypassList = Prefs.ensureDefaultDomains(ctx)
             hapticsEnabled = Prefs.loadHapticsEnabled(ctx)
+            autoConnectBest = Prefs.loadAutoConnectBest(ctx)
+            notifEnabled = Prefs.loadNotifEnabled(ctx)
+            notifShowServer = Prefs.loadNotifShowServer(ctx)
+            notifShowPing = Prefs.loadNotifShowPing(ctx)
+            notifShowSpeed = Prefs.loadNotifShowSpeed(ctx)
+            notifShowDuration = Prefs.loadNotifShowDuration(ctx)
+            notifBtnToggle = Prefs.loadNotifBtnToggle(ctx)
+            notifBtnBest = Prefs.loadNotifBtnBest(ctx)
+            livePingEnabled = Prefs.loadLivePingEnabled(ctx)
+            livePingIntervalSec = Prefs.loadLivePingInterval(ctx)
             adWhitelist = Prefs.loadAdWhitelist(ctx)
             adListInfo = com.vpegs.ms.core.AdBlockEngine.lastUpdateInfo(ctx)
             showBuiltinServers = Prefs.loadShowBuiltin(ctx)
@@ -282,6 +304,7 @@ class MainViewModel : ViewModel() {
             // Always refresh subscriptions (servers + limits) when app opens
             lastForegroundRefresh = System.currentTimeMillis()
             refreshAllSubscriptionsFromNetwork(silent = true)
+            ensureLivePingLoop()
             themeId = com.vpegs.ms.ui.theme.migrateThemeId(Prefs.loadThemeId(ctx))
             val selId = Prefs.loadSelectedId(ctx)
             selectedServer = servers.find { it.id == selId } ?: servers.firstOrNull { it.isSelected }
@@ -772,26 +795,37 @@ class MainViewModel : ViewModel() {
                     lastPingMs = best.latencyMs
                     bestScanStatus = "Лучший: ${best.name} · ${best.latencyMs} ms"
                     workStatus = bestScanStatus
-                    val act = activity
-                    if (act != null) {
-                        if (connState == ConnState.CONNECTED) {
-                            disconnect(act)
-                            delay(600)
-                            prepareAndToggle(act)
+                    if (autoConnectBest) {
+                        bestScanStatus = "Подключение к ${best.name}…"
+                        workStatus = bestScanStatus
+                        val act = activity
+                        if (act != null) {
+                            if (connState == ConnState.CONNECTED) {
+                                disconnect(act)
+                                delay(600)
+                                prepareAndToggle(act)
+                            } else {
+                                prepareAndToggle(act)
+                            }
+                            delay(1200)
+                            refreshPublicIp()
                         } else {
+                            // No activity (notification) — connect via service if permission already granted
                             appContext?.let { ctx ->
                                 val cfg = configByServerId[best.id]
                                 if (!cfg.isNullOrBlank()) {
-                                    ctx.startForegroundService(Intent(ctx, VpEgsVpnService::class.java).apply {
-                                        action = VpEgsVpnService.ACTION_CONNECT
-                                        putExtra(VpEgsVpnService.EXTRA_SERVER_NAME, "${best.flag} ${best.name}")
-                                        putExtra(VpEgsVpnService.EXTRA_CONFIG_JSON, cfg)
-                                    })
+                                    try {
+                                        ctx.startForegroundService(Intent(ctx, VpEgsVpnService::class.java).apply {
+                                            action = VpEgsVpnService.ACTION_CONNECT
+                                            putExtra(VpEgsVpnService.EXTRA_SERVER_NAME, "${best.flag} ${best.name}")
+                                            putExtra(VpEgsVpnService.EXTRA_CONFIG_JSON, cfg)
+                                        })
+                                    } catch (e: Exception) {
+                                        lastError = "Нужно открыть приложение для разрешения VPN"
+                                    }
                                 }
                             }
                         }
-                        delay(1200)
-                        refreshPublicIp()
                     }
                 }
                 bestScanProgress = 1f
@@ -1394,24 +1428,40 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
 
     fun updateSubscription(id: String, name: String, url: String) {
         val old = subscriptions.find { it.id == id } ?: return
+        if (id in refreshingSubIds) {
+            workStatus = "Уже обновляется…"
+            return
+        }
         val newUrl = url.ifBlank { old.url }
         val newName = name.ifBlank { old.name }
-        // Keep name/url in memory first
+        if (newUrl.isBlank()) {
+            workStatus = "Нет URL подписки"
+            lastError = workStatus
+            return
+        }
         subscriptions = subscriptions.map {
             if (it.id == id) it.copy(name = newName, url = newUrl) else it
         }
         persist()
         viewModelScope.launch {
-            workStatus = "Обновление подписки…"
-            workProgress = 0.2f
+            refreshingSubIds = refreshingSubIds + id
+            workStatus = "Обновление «${old.name.take(24)}»…"
+            workProgress = 0.15f
             try {
-                val ctx = appContext ?: return@launch
+                val ctx = appContext
+                if (ctx == null) {
+                    workStatus = "Контекст недоступен"
+                    return@launch
+                }
                 val sub = subscriptions.find { it.id == id } ?: old.copy(name = newName, url = newUrl)
+                workProgress = 0.35f
                 val result = withContext(Dispatchers.IO) {
                     com.vpegs.ms.core.SubscriptionUpdater.updateOne(ctx, sub, source = "manual")
                 }
-                workProgress = 0.8f
-                // Reload unified state from disk (same as auto path)
+                workProgress = 0.75f
+                // Invalidate server list cache so UI shows new nodes
+                groupsCacheKey = ""
+                groupsCache = emptyList()
                 subscriptions = Prefs.loadSubscriptions(ctx)
                 servers = Prefs.loadServers(ctx)
                 configByServerId.clear()
@@ -1421,19 +1471,24 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
                     ?: servers.firstOrNull { it.isSelected }
                     ?: selectedServer
                 if (result.ok) {
-                    workStatus = "Готово · ${result.serversCount} серверов"
+                    workStatus = "Обновлено · ${result.serversCount} серверов"
                     if (lastError?.contains("конфига") == true) lastError = null
                 } else {
-                    workStatus = "Ошибка: ${result.error?.take(40) ?: "неизвестно"}"
+                    val err = result.error?.take(60) ?: "неизвестно"
+                    workStatus = "Ошибка: $err"
+                    lastError = workStatus
                 }
                 workProgress = 1f
-                delay(800)
-                workStatus = ""
-                workProgress = 0f
+                delay(2200)
             } catch (e: Exception) {
                 com.vpegs.ms.core.DebugLog.e("manual update", e)
-                workStatus = "Ошибка: ${e.message?.take(40)}"
+                workStatus = "Ошибка: ${e.message?.take(60)}"
+                lastError = workStatus
+            } finally {
+                refreshingSubIds = refreshingSubIds - id
                 workProgress = 0f
+                delay(400)
+                if (refreshingSubIds.isEmpty()) workStatus = ""
             }
         }
     }
@@ -1545,6 +1600,50 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
                 }
             } catch (_: Exception) {}
         }
+    }
+
+    
+    @Volatile private var livePingStarted = false
+    private fun ensureLivePingLoop() {
+        if (livePingStarted) return
+        livePingStarted = true
+        viewModelScope.launch {
+            while (true) {
+                try {
+                    if (livePingEnabled && connState == ConnState.CONNECTED) {
+                        val s = selectedServer
+                        if (s != null) {
+                            val ms = withContext(Dispatchers.IO) { tcpPing(s.address, s.port) }
+                            if (ms != null) {
+                                lastPingMs = ms
+                                VpEgsVpnService.lastLivePingMs = ms
+                                servers = servers.map { if (it.id == s.id) it.copy(latencyMs = ms) else it }
+                                selectedServer = selectedServer?.copy(latencyMs = ms)
+                                // refresh notification text
+                                appContext?.let { ctx ->
+                                    try {
+                                        val intent = Intent(ctx, VpEgsVpnService::class.java)
+                                        // service will pick up lastLivePingMs on next notify if we call via static helper
+                                    } catch (_: Exception) {}
+                                }
+                            } else {
+                                VpEgsVpnService.lastLivePingMs = null
+                            }
+                        }
+                        delay(livePingIntervalSec * 1000L)
+                    } else {
+                        delay(3000)
+                    }
+                } catch (_: Exception) {
+                    delay(5000)
+                }
+            }
+        }
+    }
+
+    fun invalidateServerGroupsCache() {
+        groupsCacheKey = ""
+        groupsCache = emptyList()
     }
 
     fun refreshSubscription(id: String) {
@@ -1741,7 +1840,7 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
                 }
                 adListInfo = com.vpegs.ms.core.AdBlockEngine.lastUpdateInfo(ctx)
                 lastError = if (n < 0) "Не удалось скачать списки"
-                else "Скачано $n · в туннеле компактный список (без лагов)"
+                else "Скачано $n доменов"
             } catch (e: Exception) {
                 lastError = "Списки: ${e.message?.take(80)}"
             } finally {

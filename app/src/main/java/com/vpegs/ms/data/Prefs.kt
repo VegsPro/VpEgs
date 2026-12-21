@@ -425,4 +425,26 @@ object Prefs {
     fun loadServerNameOverrides(ctx: Context): String =
         sp(ctx).getString("server_name_overrides", "{}") ?: "{}"
 
+
+    fun saveNotifEnabled(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("notif_enabled", v).apply() }
+    fun loadNotifEnabled(ctx: Context) = sp(ctx).getBoolean("notif_enabled", true)
+    fun saveNotifShowServer(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("notif_show_server", v).apply() }
+    fun loadNotifShowServer(ctx: Context) = sp(ctx).getBoolean("notif_show_server", true)
+    fun saveNotifShowPing(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("notif_show_ping", v).apply() }
+    fun loadNotifShowPing(ctx: Context) = sp(ctx).getBoolean("notif_show_ping", true)
+    fun saveNotifShowSpeed(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("notif_show_speed", v).apply() }
+    fun loadNotifShowSpeed(ctx: Context) = sp(ctx).getBoolean("notif_show_speed", true)
+    fun saveNotifShowDuration(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("notif_show_duration", v).apply() }
+    fun loadNotifShowDuration(ctx: Context) = sp(ctx).getBoolean("notif_show_duration", true)
+    fun saveNotifBtnToggle(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("notif_btn_toggle", v).apply() }
+    fun loadNotifBtnToggle(ctx: Context) = sp(ctx).getBoolean("notif_btn_toggle", true)
+    fun saveNotifBtnBest(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("notif_btn_best", v).apply() }
+    fun loadNotifBtnBest(ctx: Context) = sp(ctx).getBoolean("notif_btn_best", true)
+    fun saveAutoConnectBest(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("auto_connect_best", v).apply() }
+    fun loadAutoConnectBest(ctx: Context) = sp(ctx).getBoolean("auto_connect_best", true)
+    fun saveLivePingInterval(ctx: Context, sec: Int) { sp(ctx).edit().putInt("live_ping_sec", sec.coerceIn(5, 120)).apply() }
+    fun loadLivePingInterval(ctx: Context) = sp(ctx).getInt("live_ping_sec", 30).coerceIn(5, 120)
+    fun saveLivePingEnabled(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("live_ping", v).apply() }
+    fun loadLivePingEnabled(ctx: Context) = sp(ctx).getBoolean("live_ping", true)
+
 }
