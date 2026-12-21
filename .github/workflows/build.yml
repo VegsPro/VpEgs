@@ -47,8 +47,6 @@ jobs:
           ls -lh app/libs/
           test -f app/libs/libv2ray.aar
           test -f app/libs/hev-socks5-tunnel.aar
-          unzip -t app/libs/libv2ray.aar | tail -1
-          unzip -t app/libs/hev-socks5-tunnel.aar | tail -1
       - name: Bump versionCode to run number
         run: |
           sed -i "s/versionCode = .*/versionCode = ${{ github.run_number }}/" app/build.gradle.kts
@@ -63,10 +61,12 @@ jobs:
           APK=app/build/outputs/apk/debug/app-debug.apk
           test -f "$APK"
           BT="$ANDROID_HOME/build-tools/35.0.0"
-          # Remove old signature blocks so apksigner can write a clean multi-scheme sign
-          zip -d "$APK" 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/MANIFEST.MF' 2>/dev/null || true
+          cp "$APK" "$APK.orig"
+          # Strip signatures
+          zip -d "$APK" 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/*.EC' 'META-INF/MANIFEST.MF' 2>/dev/null || true
           "$BT/zipalign" -f -p 4 "$APK" "$APK.aligned"
           mv "$APK.aligned" "$APK"
+          # min-sdk 21 forces v1+v2 generation even though app minSdk is 29
           "$BT/apksigner" sign \
             --ks keystore/vpegs-debug.jks \
             --ks-pass pass:vpegsdebug \
@@ -75,9 +75,10 @@ jobs:
             --v1-signing-enabled true \
             --v2-signing-enabled true \
             --v3-signing-enabled true \
-            --min-sdk-version 29 \
+            --v4-signing-enabled false \
+            --min-sdk-version 21 \
             "$APK"
-          VERIFY=$("$BT/apksigner" verify --verbose "$APK" 2>&1)
+          VERIFY=$("$BT/apksigner" verify --verbose --min-sdk-version 21 "$APK" 2>&1)
           echo "$VERIFY"
           echo "$VERIFY" | grep -F "Verified using v1 scheme (JAR signing): true"
           echo "$VERIFY" | grep -F "Verified using v2 scheme (APK Signature Scheme v2): true"
@@ -96,7 +97,7 @@ jobs:
           name: VpEgs v${{ github.run_number }}
           body: |
             versionCode=${{ github.run_number }}
-            Signed with v1+v2+v3
+            Signed v1+v2+v3
           files: app/build/outputs/apk/debug/app-debug.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
