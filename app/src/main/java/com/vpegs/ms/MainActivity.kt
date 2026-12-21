@@ -120,6 +120,42 @@ class MainActivity : ComponentActivity() {
                         else if (autoConnect) vm.prepareAndToggle(this@MainActivity)
                     }
                 }
+                LaunchedEffect(vm.connState) {
+                    if (vm.connState == com.vpegs.ms.data.ConnState.CONNECTED) {
+                        vm.onVpnConnectedUi()
+                    } else if (vm.connState == com.vpegs.ms.data.ConnState.DISCONNECTED) {
+                        com.vpegs.ms.vpn.VpnControlService.refresh(applicationContext)
+                    }
+                }
+                if (vm.showNotifPrompt) {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { vm.dismissNotifPrompt() },
+                        title = { androidx.compose.material3.Text("Уведомление VpEgs") },
+                        text = {
+                            androidx.compose.material3.Text(
+                                "Хотите видеть постоянное уведомление для управления VPN (Старт / Стоп / Лучший)?"
+                            )
+                        },
+                        confirmButton = {
+                            androidx.compose.material3.TextButton(onClick = {
+                                vm.acceptNotifPrompt()
+                                // POST_NOTIFICATIONS on 33+
+                                if (android.os.Build.VERSION.SDK_INT >= 33) {
+                                    androidx.core.app.ActivityCompat.requestPermissions(
+                                        this@MainActivity,
+                                        arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),
+                                        1001
+                                    )
+                                }
+                            }) { androidx.compose.material3.Text("Включить") }
+                        },
+                        dismissButton = {
+                            androidx.compose.material3.TextButton(onClick = { vm.dismissNotifPrompt() }) {
+                                androidx.compose.material3.Text("Не сейчас")
+                            }
+                        }
+                    )
+                }
                 VpEgsApp(vm)
             }
         }

@@ -89,6 +89,10 @@ class MainViewModel : ViewModel() {
     var notifBtnBest by mutableStateOf(true)
     var livePingEnabled by mutableStateOf(true)
     var livePingIntervalSec by mutableStateOf(30)
+    var showNotifPrompt by mutableStateOf(false)
+    var notifMode by mutableStateOf("always")
+    var bootRestoreNotif by mutableStateOf(true)
+    var bootRestoreVpn by mutableStateOf(false)
 
     // In-app update (GitHub Releases)
     var updateAvailable by mutableStateOf(false)
@@ -280,6 +284,12 @@ class MainViewModel : ViewModel() {
             notifBtnBest = Prefs.loadNotifBtnBest(ctx)
             livePingEnabled = Prefs.loadLivePingEnabled(ctx)
             livePingIntervalSec = Prefs.loadLivePingInterval(ctx)
+            notifMode = Prefs.loadNotifMode(ctx)
+            bootRestoreNotif = Prefs.loadBootRestoreNotif(ctx)
+            bootRestoreVpn = Prefs.loadBootRestoreVpn(ctx)
+            if (!Prefs.loadNotifPromptShown(ctx) && Prefs.loadNotifEnabled(ctx)) {
+                // prompt on first VPN connect instead
+            }
             adWhitelist = Prefs.loadAdWhitelist(ctx)
             adListInfo = com.vpegs.ms.core.AdBlockEngine.lastUpdateInfo(ctx)
             showBuiltinServers = Prefs.loadShowBuiltin(ctx)
@@ -1637,6 +1647,27 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
                 }
             }
         }
+    }
+
+    
+    fun onVpnConnectedUi() {
+        val ctx = appContext ?: return
+        try { com.vpegs.ms.vpn.VpnControlService.start(ctx) } catch (_: Exception) {}
+        if (!Prefs.loadNotifPromptShown(ctx)) {
+            showNotifPrompt = true
+        }
+    }
+    fun acceptNotifPrompt() {
+        showNotifPrompt = false
+        val ctx = appContext ?: return
+        Prefs.saveNotifPromptShown(ctx, true)
+        Prefs.saveNotifEnabled(ctx, true)
+        notifEnabled = true
+        try { com.vpegs.ms.vpn.VpnControlService.start(ctx) } catch (_: Exception) {}
+    }
+    fun dismissNotifPrompt() {
+        showNotifPrompt = false
+        appContext?.let { Prefs.saveNotifPromptShown(it, true) }
     }
 
     fun invalidateServerGroupsCache() {

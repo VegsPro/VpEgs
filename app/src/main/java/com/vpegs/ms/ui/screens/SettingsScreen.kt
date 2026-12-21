@@ -585,6 +585,29 @@ fun SettingsScreen(vm: MainViewModel) {
                 }
             }
             Spacer(Modifier.height(8.dp))
+            Text("Режим уведомления", color = GlassTextMuted, style = MaterialTheme.typography.labelMedium)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("always" to "Всегда", "connected" to "Только ON", "off" to "Выкл").forEach { (id, label) ->
+                    FilterChip(
+                        selected = vm.notifMode == id,
+                        onClick = {
+                            vm.notifMode = id
+                            com.vpegs.ms.data.Prefs.saveNotifMode(nctx, id)
+                            if (id != "off" && vm.notifEnabled) com.vpegs.ms.vpn.VpnControlService.start(nctx)
+                        },
+                        label = { Text(label) }
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            SettingsRowSwitch("Восстановить уведомление после перезагрузки", vm.bootRestoreNotif) {
+                vm.bootRestoreNotif = it
+                com.vpegs.ms.data.Prefs.saveBootRestoreNotif(nctx, it)
+            }
+            SettingsRowSwitch("Восстановить VPN после перезагрузки", vm.bootRestoreVpn) {
+                vm.bootRestoreVpn = it
+                com.vpegs.ms.data.Prefs.saveBootRestoreVpn(nctx, it)
+            }
             SettingsRowSwitch("Автоподключение после «Лучший»", vm.autoConnectBest) {
                 vm.autoConnectBest = it; com.vpegs.ms.data.Prefs.saveAutoConnectBest(nctx, it)
             }

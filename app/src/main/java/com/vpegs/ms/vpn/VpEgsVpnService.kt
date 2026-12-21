@@ -61,7 +61,9 @@ class VpEgsVpnService : VpnService() {
                 isConnected = false
                 lastError = null
                 try { com.vpegs.ms.ui.tile.VpEgsTileService.requestUpdate(this) } catch (_: Exception) {}
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                // Hand off ongoing control notification (do not wipe management UI)
+                try { VpnControlService.start(this) } catch (_: Exception) {}
+                stopForeground(STOP_FOREGROUND_DETACH)
                 stopSelf()
             }
         }
@@ -282,6 +284,7 @@ class VpEgsVpnService : VpnService() {
 
         isConnected = true
                 Companion.connectedSinceMs = System.currentTimeMillis()
+                try { VpnControlService.refresh(this) } catch (_: Exception) {}
         lastError = null
         currentServerName = serverName
         currentConfigJson = configJson

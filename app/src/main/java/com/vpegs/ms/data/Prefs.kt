@@ -447,4 +447,19 @@ object Prefs {
     fun saveLivePingEnabled(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("live_ping", v).apply() }
     fun loadLivePingEnabled(ctx: Context) = sp(ctx).getBoolean("live_ping", true)
 
+
+    fun saveNotifMode(ctx: Context, mode: String) { sp(ctx).edit().putString("notif_mode", mode).apply() }
+    fun loadNotifMode(ctx: Context) = sp(ctx).getString("notif_mode", "always") ?: "always"
+    fun saveBootRestoreNotif(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("boot_restore_notif", v).apply() }
+    fun loadBootRestoreNotif(ctx: Context) = sp(ctx).getBoolean("boot_restore_notif", true)
+    fun saveBootRestoreVpn(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("boot_restore_vpn", v).apply() }
+    fun loadBootRestoreVpn(ctx: Context) = sp(ctx).getBoolean("boot_restore_vpn", false)
+    fun saveNotifPromptShown(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("notif_prompt_shown", v).apply() }
+    fun loadNotifPromptShown(ctx: Context) = sp(ctx).getBoolean("notif_prompt_shown", false)
+    fun saveSettingsExpanded(ctx: Context, key: String, expanded: Boolean) {
+        sp(ctx).edit().putBoolean("set_exp_$key", expanded).apply()
+    }
+    fun loadSettingsExpanded(ctx: Context, key: String, default: Boolean = false) =
+        sp(ctx).getBoolean("set_exp_$key", default)
+
 }
