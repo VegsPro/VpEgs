@@ -452,5 +452,8 @@ class VpEgsVpnService : VpnService() {
         @Volatile var currentConfigJson: String? = null
         @Volatile var lastLivePingMs: Int? = null
         @Volatile var connectedSinceMs: Long = 0L
+        @Volatile var lastSpeedUp: String = "0 B/s"
+        @Volatile var lastSpeedDown: String = "0 B/s"
+        @Volatile var sessionDurationSec: Long = 0L
     }
 }

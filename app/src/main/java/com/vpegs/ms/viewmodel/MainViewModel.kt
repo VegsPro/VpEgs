@@ -462,6 +462,10 @@ class MainViewModel : ViewModel() {
             delay(500)
             connState = ConnState.DISCONNECTED
             stats = ConnectionStats()
+            VpEgsVpnService.lastSpeedUp = "0 B/s"
+            VpEgsVpnService.lastSpeedDown = "0 B/s"
+            VpEgsVpnService.sessionDurationSec = 0L
+            VpEgsVpnService.connectedSinceMs = 0L
             refreshPublicIp()
             appContext?.let { VpEgsTileService.requestUpdate(it) }
         }
@@ -490,7 +494,13 @@ class MainViewModel : ViewModel() {
                 val totalDown = (rx - baseRx).coerceAtLeast(0L)
                 val totalUp = (tx - baseTx).coerceAtLeast(0L)
                 stats = ConnectionStats(totalUp, totalDown, sec, fmtSpeed(dTx), fmtSpeed(dRx))
+                VpEgsVpnService.lastSpeedUp = fmtSpeed(dTx)
+                VpEgsVpnService.lastSpeedDown = fmtSpeed(dRx)
+                VpEgsVpnService.sessionDurationSec = sec
             }
+            VpEgsVpnService.lastSpeedUp = "0 B/s"
+            VpEgsVpnService.lastSpeedDown = "0 B/s"
+            VpEgsVpnService.sessionDurationSec = 0L
         }
     }
 
@@ -1652,9 +1662,12 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
     
     fun onVpnConnectedUi() {
         val ctx = appContext ?: return
-        try { com.vpegs.ms.vpn.VpnControlService.start(ctx) } catch (_: Exception) {}
         if (!Prefs.loadNotifPromptShown(ctx)) {
             showNotifPrompt = true
+            return
+        }
+        if (notifEnabled && Prefs.loadNotifMode(ctx) != "off") {
+            try { com.vpegs.ms.vpn.VpnControlService.start(ctx) } catch (_: Exception) {}
         }
     }
     fun acceptNotifPrompt() {
@@ -1663,7 +1676,8 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
         Prefs.saveNotifPromptShown(ctx, true)
         Prefs.saveNotifEnabled(ctx, true)
         notifEnabled = true
-        try { com.vpegs.ms.vpn.VpnControlService.start(ctx) } catch (_: Exception) {}
+        // Service starts only after notification permission is granted (MainActivity)
+        pendingNotifServiceStart = true
     }
     fun dismissNotifPrompt() {
         showNotifPrompt = false

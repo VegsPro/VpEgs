@@ -59,6 +59,20 @@ val BottomBarContentPad = 108.dp
 
 class MainActivity : ComponentActivity() {
     private var appVm: MainViewModel? = null
+    private val notifPermissionLauncher =
+        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+            val vm = appVm ?: return@registerForActivityResult
+            if (granted || android.os.Build.VERSION.SDK_INT < 33) {
+                vm.pendingNotifServiceStart = false
+                try { com.vpegs.ms.vpn.VpnControlService.start(applicationContext) } catch (_: Exception) {}
+            } else {
+                vm.pendingNotifServiceStart = false
+                // denied — VPN still works, notif stays off until settings
+                com.vpegs.ms.data.Prefs.saveNotifEnabled(applicationContext, false)
+                vm.notifEnabled = false
+            }
+        }
+
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -139,13 +153,11 @@ class MainActivity : ComponentActivity() {
                         confirmButton = {
                             androidx.compose.material3.TextButton(onClick = {
                                 vm.acceptNotifPrompt()
-                                // POST_NOTIFICATIONS on 33+
                                 if (android.os.Build.VERSION.SDK_INT >= 33) {
-                                    androidx.core.app.ActivityCompat.requestPermissions(
-                                        this@MainActivity,
-                                        arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),
-                                        1001
-                                    )
+                                    notifPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    try { com.vpegs.ms.vpn.VpnControlService.start(applicationContext) } catch (_: Exception) {}
+                                    vm.pendingNotifServiceStart = false
                                 }
                             }) { androidx.compose.material3.Text("Включить") }
                         },

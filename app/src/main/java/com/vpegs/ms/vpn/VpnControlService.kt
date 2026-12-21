@@ -289,6 +289,22 @@ class VpnControlService : Service() {
                     }
                 )
             }
+            if (connected && Prefs.loadNotifShowSpeed(this@VpnControlService)) {
+                if (isNotEmpty()) append("\n")
+                append("↓ ${VpEgsVpnService.lastSpeedDown}  ↑ ${VpEgsVpnService.lastSpeedUp}")
+            }
+            if (connected && Prefs.loadNotifShowDuration(this@VpnControlService)) {
+                val sec = when {
+                    VpEgsVpnService.sessionDurationSec > 0 -> VpEgsVpnService.sessionDurationSec
+                    VpEgsVpnService.connectedSinceMs > 0 ->
+                        ((System.currentTimeMillis() - VpEgsVpnService.connectedSinceMs) / 1000L).coerceAtLeast(0)
+                    else -> 0L
+                }
+                if (sec > 0) {
+                    if (isNotEmpty()) append("\n")
+                    append("Время: ${fmtDuration(sec)}")
+                }
+            }
             if (statusExtra != null && connected.not()) {
                 if (isNotEmpty()) append("\n")
                 append(statusExtra)
@@ -371,13 +387,19 @@ class VpnControlService : Service() {
                 if (VpEgsVpnService.isConnected) {
                     val sel = Prefs.loadSelectedId(this@VpnControlService)
                     val s = Prefs.loadServers(this@VpnControlService).find { it.id == sel }
-                    if (s != null) {
+                    if (s != null && Prefs.loadLivePingEnabled(this@VpnControlService)) {
                         val ms = withContext(Dispatchers.IO) { tcpPing(s.address, s.port) }
                         VpEgsVpnService.lastLivePingMs = ms
                         postStatus(ping = ms)
+                    } else {
+                        // refresh duration/speed without ping
+                        postStatus()
                     }
+                    // refresh notification often enough for duration clock
+                    delay(minOf(interval, 5_000L))
+                } else {
+                    delay(interval)
                 }
-                delay(interval)
             }
         }
     }
@@ -397,6 +419,13 @@ class VpnControlService : Service() {
         livePingJob?.cancel()
         scope.cancel()
         super.onDestroy()
+    }
+
+    private fun fmtDuration(sec: Long): String {
+        val h = sec / 3600
+        val m = (sec % 3600) / 60
+        val s = sec % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
     }
 
     companion object {
