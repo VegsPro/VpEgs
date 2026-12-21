@@ -90,8 +90,6 @@ class MainViewModel : ViewModel() {
     var livePingEnabled by mutableStateOf(true)
     var livePingIntervalSec by mutableStateOf(30)
 
-        private set
-
     // In-app update (GitHub Releases)
     var updateAvailable by mutableStateOf(false)
         private set
