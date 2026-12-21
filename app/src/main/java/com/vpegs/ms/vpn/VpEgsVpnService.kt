@@ -43,20 +43,24 @@ class VpEgsVpnService : VpnService() {
                     stopSelf()
                     return START_NOT_STICKY
                 }
+                val gen = ++connectGeneration
                 createNotificationChannel()
                 startForeground(NOTIFICATION_ID, buildNotification(name, "запуск…"))
                 Thread({
                     try {
-                        startVpn(name, config)
+                        if (gen != connectGeneration) return@Thread
+                        startVpn(name, config, gen)
                     } catch (e: Throwable) {
+                        if (gen != connectGeneration) return@Thread
                         Log.e(TAG, "thread", e)
                         fail(e.message ?: e.javaClass.simpleName)
                         stopVpnInternal()
                         stopSelf()
                     }
-                }, "vpegs-vpn").start()
+                }, "vpegs-vpn-$gen").start()
             }
             ACTION_DISCONNECT -> {
+                connectGeneration++
                 stopVpnInternal()
                 isConnected = false
                 lastError = null
@@ -70,10 +74,11 @@ class VpEgsVpnService : VpnService() {
         return START_STICKY
     }
 
-    private fun startVpn(serverName: String, configJson: String) {
+    private fun startVpn(serverName: String, configJson: String, gen: Int = connectGeneration) {
         // Always tear down previous core — stale instance keeps tag "proxy"
         try { stopVpnInternal() } catch (_: Exception) {}
         try { Thread.sleep(150) } catch (_: Exception) {}
+        if (gen != connectGeneration) return
 
         ensureGeoAssets()
         val files = filesDir.absolutePath
@@ -370,7 +375,7 @@ class VpEgsVpnService : VpnService() {
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = NotificationChannel(CHANNEL_ID, "VpEgs VPN", NotificationManager.IMPORTANCE_LOW)
+            val ch = NotificationChannel(CHANNEL_ID, "VpEgs VPN туннель", NotificationManager.IMPORTANCE_LOW)
             getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
         }
     }
@@ -441,8 +446,8 @@ class VpEgsVpnService : VpnService() {
         const val ACTION_STATE_CHANGED = "com.vpegs.ms.STATE"
         const val EXTRA_SERVER_NAME = "server_name"
         const val EXTRA_CONFIG_JSON = "config_json"
-        const val CHANNEL_ID = "vpegs_vpn"
-        const val NOTIFICATION_ID = 42
+        const val CHANNEL_ID = "vpegs_vpn_tunnel"
+        const val NOTIFICATION_ID = 4202 // tunnel; control uses 4201
 
         @Volatile var isConnected: Boolean = false
         @Volatile var lastError: String? = null
@@ -455,5 +460,7 @@ class VpEgsVpnService : VpnService() {
         @Volatile var lastSpeedUp: String = "0 B/s"
         @Volatile var lastSpeedDown: String = "0 B/s"
         @Volatile var sessionDurationSec: Long = 0L
+        /** Bumps on each CONNECT/DISCONNECT so stale worker threads abort. */
+        @Volatile var connectGeneration: Int = 0
     }
 }

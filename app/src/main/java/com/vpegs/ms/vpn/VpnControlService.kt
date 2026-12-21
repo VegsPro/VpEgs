@@ -22,18 +22,21 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Independent control service: owns the ongoing VPN management notification.
- * Survives VPN disconnect so user can Start / Best without opening the app.
+ * Independent control service: owns the **management** notification (NOTIF_ID).
+ * VPN tunnel uses a separate notification id in [VpEgsVpnService].
  */
 class VpnControlService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val nm by lazy { getSystemService(NotificationManager::class.java) }
     private var livePingJob: Job? = null
+    private var bestJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -41,51 +44,65 @@ class VpnControlService : Service() {
         super.onCreate()
         ensureChannel()
         isRunning = true
+        // Recover from stuck Best after process kept AtomicBoolean across service death
+        if (bestRunning.get() && bestJob?.isActive != true) {
+            DebugLog.w("control onCreate: reset stale bestRunning")
+            bestRunning.set(false)
+            bestCancel.set(false)
+        }
+        DebugLog.i("control onCreate")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (!Prefs.loadNotifEnabled(this)) {
+            DebugLog.i("control onStartCommand: notif disabled → stop")
             stopSelf()
             return START_NOT_STICKY
         }
         val action = intent?.action
+        DebugLog.i("control onStartCommand action=$action")
         when (action) {
             ACTION_REFRESH, null -> postStatus()
             ACTION_STOP -> handleStop()
             ACTION_START -> handleStart()
             ACTION_BEST -> handleBest()
             ACTION_CANCEL_BEST -> {
+                val gen = bestGeneration.get()
                 bestCancel.set(true)
+                DebugLog.i("control cancel best gen=$gen")
                 postStatus("Отмена…")
             }
         }
-        // Keep sticky when mode is always
         val mode = Prefs.loadNotifMode(this)
         return if (mode == MODE_ALWAYS) START_STICKY else START_NOT_STICKY
     }
 
     private fun handleStop() {
+        val gen = bestGeneration.get()
         bestCancel.set(true)
+        DebugLog.i("control STOP gen=$gen connected=${VpEgsVpnService.isConnected}")
         try {
             startService(Intent(this, VpEgsVpnService::class.java).apply {
                 action = VpEgsVpnService.ACTION_DISCONNECT
             })
         } catch (e: Exception) {
-            DebugLog.e("control stop", e)
+            DebugLog.e("control stop send", e)
         }
-        VpEgsVpnService.isConnected = false
         scope.launch {
-            delay(400)
+            waitVpnState(connected = false, timeoutMs = 8_000)
+            VpEgsVpnService.isConnected = false
             postStatus()
             startLivePingIfNeeded()
         }
     }
 
     private fun handleStart() {
-        if (bestRunning.get()) return
+        if (bestRunning.get()) {
+            postStatus("Идёт подбор…")
+            return
+        }
         val prepare = VpnService.prepare(this)
         if (prepare != null) {
-            // Cannot grant VPN from background — open app once
             startActivity(
                 Intent(this, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -104,6 +121,7 @@ class VpnControlService : Service() {
             return
         }
         postStatus("Подключение…", serverLabel(s))
+        DebugLog.i("control START server=${s.name} id=${s.id.take(8)}")
         try {
             startForegroundService(Intent(this, VpEgsVpnService::class.java).apply {
                 action = VpEgsVpnService.ACTION_CONNECT
@@ -116,19 +134,43 @@ class VpnControlService : Service() {
             return
         }
         scope.launch {
-            delay(1500)
-            postStatus()
+            val ok = waitVpnState(connected = true, timeoutMs = 15_000)
+            if (ok) {
+                DebugLog.i("control START connected ok")
+                postStatus(server = serverLabel(s))
+            } else {
+                val err = VpEgsVpnService.lastError ?: "таймаут подключения"
+                DebugLog.w("control START fail: $err")
+                postStatus("Ошибка: ${err.take(40)}")
+            }
             startLivePingIfNeeded()
         }
     }
 
     private fun handleBest() {
+        // Allow new Best only if previous finished; if stuck > 3 min, force reset
+        val stuckMs = System.currentTimeMillis() - bestStartedAt.get()
+        if (bestRunning.get()) {
+            if (stuckMs > 180_000L || bestJob?.isActive != true) {
+                DebugLog.w("control Best force-reset stuck=${stuckMs}ms jobActive=${bestJob?.isActive}")
+                bestRunning.set(false)
+                bestCancel.set(false)
+                bestJob?.cancel()
+            } else {
+                postProgress("Уже выполняется…", 0, 0)
+                return
+            }
+        }
         if (!bestRunning.compareAndSet(false, true)) {
             postProgress("Уже выполняется…", 0, 0)
             return
         }
+        val gen = bestGeneration.incrementAndGet()
         bestCancel.set(false)
-        scope.launch {
+        bestStartedAt.set(System.currentTimeMillis())
+        DebugLog.i("control Best START gen=$gen")
+
+        bestJob = scope.launch {
             try {
                 val prepare = VpnService.prepare(this@VpnControlService)
                 if (prepare != null) {
@@ -140,16 +182,24 @@ class VpnControlService : Service() {
                     postStatus("Нужно разрешение VPN")
                     return@launch
                 }
-                // Disconnect first for direct ping if connected
                 if (VpEgsVpnService.isConnected) {
+                    if (!isActiveGen(gen)) return@launch
                     postProgress("Отключение для замера…", 0, 1)
-                    startService(Intent(this@VpnControlService, VpEgsVpnService::class.java).apply {
-                        action = VpEgsVpnService.ACTION_DISCONNECT
-                    })
-                    delay(700)
+                    try {
+                        startService(Intent(this@VpnControlService, VpEgsVpnService::class.java).apply {
+                            action = VpEgsVpnService.ACTION_DISCONNECT
+                        })
+                    } catch (e: Exception) {
+                        DebugLog.e("control Best disconnect", e)
+                    }
+                    waitVpnState(connected = false, timeoutMs = 10_000)
                 }
-                val ranked = withContext(Dispatchers.IO) { pickBestRanked() }
-                if (bestCancel.get()) {
+                if (!isActiveGen(gen) || bestCancel.get()) {
+                    postStatus("Отменено")
+                    return@launch
+                }
+                val ranked = withContext(Dispatchers.IO) { pickBestRanked(gen) }
+                if (!isActiveGen(gen) || bestCancel.get()) {
                     postStatus("Отменено")
                     return@launch
                 }
@@ -159,12 +209,11 @@ class VpnControlService : Service() {
                     postStatus()
                     return@launch
                 }
-                // Pick first candidate that still has a real config blob
-                var chosen: com.vpegs.ms.data.ServerNode? = null
+                var chosen: ServerNode? = null
                 var conf: String? = null
                 val configs = Prefs.loadConfigs(this@VpnControlService)
                 for (cand in ranked) {
-                    if (bestCancel.get()) break
+                    if (!isActiveGen(gen) || bestCancel.get()) break
                     val c = resolveConfig(cand.id, configs)
                     if (!c.isNullOrBlank()) {
                         chosen = cand
@@ -178,34 +227,78 @@ class VpnControlService : Service() {
                     postStatus()
                     return@launch
                 }
-                // Persist selection only after config is verified
+                DebugLog.i("control Best pick gen=$gen name=${chosen.name} ping=${chosen.latencyMs}")
                 Prefs.saveSelectedId(this@VpnControlService, chosen.id)
                 Prefs.saveServers(
                     this@VpnControlService,
                     Prefs.loadServers(this@VpnControlService).map {
-                        it.copy(isSelected = it.id == chosen.id, latencyMs = if (it.id == chosen.id) chosen.latencyMs else it.latencyMs)
+                        it.copy(
+                            isSelected = it.id == chosen.id,
+                            latencyMs = if (it.id == chosen.id) chosen.latencyMs else it.latencyMs
+                        )
                     }
                 )
+                if (!isActiveGen(gen) || bestCancel.get()) {
+                    postStatus("Отменено")
+                    return@launch
+                }
                 postProgress("Подключение к ${chosen.name}…", 1, 1, serverLabel(chosen), chosen.latencyMs)
-                startForegroundService(Intent(this@VpnControlService, VpEgsVpnService::class.java).apply {
-                    action = VpEgsVpnService.ACTION_CONNECT
-                    putExtra(VpEgsVpnService.EXTRA_SERVER_NAME, serverLabel(chosen))
-                    putExtra(VpEgsVpnService.EXTRA_CONFIG_JSON, conf)
-                })
-                delay(1800)
-                VpEgsVpnService.lastLivePingMs = chosen.latencyMs
-                postStatus(server = serverLabel(chosen), ping = chosen.latencyMs)
+                try {
+                    startForegroundService(Intent(this@VpnControlService, VpEgsVpnService::class.java).apply {
+                        action = VpEgsVpnService.ACTION_CONNECT
+                        putExtra(VpEgsVpnService.EXTRA_SERVER_NAME, serverLabel(chosen))
+                        putExtra(VpEgsVpnService.EXTRA_CONFIG_JSON, conf)
+                    })
+                } catch (e: Exception) {
+                    DebugLog.e("control Best connect", e)
+                    postStatus("Ошибка запуска VPN")
+                    return@launch
+                }
+                val ok = waitVpnState(connected = true, timeoutMs = 18_000)
+                if (!isActiveGen(gen)) return@launch
+                if (ok) {
+                    VpEgsVpnService.lastLivePingMs = chosen.latencyMs
+                    DebugLog.i("control Best CONNECTED gen=$gen")
+                    postStatus(server = serverLabel(chosen), ping = chosen.latencyMs)
+                } else {
+                    val err = VpEgsVpnService.lastError ?: "таймаут подключения"
+                    DebugLog.w("control Best connect fail gen=$gen: $err")
+                    postStatus("Ошибка: ${err.take(48)}")
+                    delay(2200)
+                    postStatus()
+                }
                 startLivePingIfNeeded()
+            } catch (e: CancellationException) {
+                DebugLog.w("control Best cancelled gen=$gen")
+                postStatus("Отменено")
             } catch (e: Exception) {
-                DebugLog.e("control best", e)
+                DebugLog.e("control Best gen=$gen", e)
                 postStatus("Ошибка: ${e.message?.take(40)}")
             } finally {
-                bestRunning.set(false)
+                if (bestGeneration.get() == gen) {
+                    bestRunning.set(false)
+                    bestCancel.set(false)
+                    DebugLog.i("control Best END gen=$gen")
+                }
             }
         }
     }
 
-    /** Resolve config from prefs map or SecureStore fallback. */
+    private fun isActiveGen(gen: Long) = bestGeneration.get() == gen && !bestCancel.get()
+
+    private suspend fun waitVpnState(connected: Boolean, timeoutMs: Long): Boolean {
+        val t0 = System.currentTimeMillis()
+        while (System.currentTimeMillis() - t0 < timeoutMs) {
+            if (VpEgsVpnService.isConnected == connected) {
+                // small settle
+                delay(200)
+                if (VpEgsVpnService.isConnected == connected) return true
+            }
+            delay(150)
+        }
+        return VpEgsVpnService.isConnected == connected
+    }
+
     private fun resolveConfig(id: String, configs: Map<String, String>): String? {
         val fromPrefs = configs[id]
         if (!fromPrefs.isNullOrBlank()) return fromPrefs
@@ -216,11 +309,7 @@ class VpnControlService : Service() {
         }
     }
 
-    /**
-     * Rank reachable servers that already have a stored config.
-     * Same filters as MainViewModel.selectBestServer (subs / RU).
-     */
-    private suspend fun pickBestRanked(): List<ServerNode> {
+    private suspend fun pickBestRanked(gen: Long): List<ServerNode> {
         val configs = Prefs.loadConfigs(this)
         var list = Prefs.loadServers(this).filter { s ->
             !resolveConfig(s.id, configs).isNullOrBlank()
@@ -237,19 +326,21 @@ class VpnControlService : Service() {
         }
         if (list.isEmpty()) return emptyList()
         val total = list.size
+        DebugLog.i("control Best scan gen=$gen candidates=$total")
         val done = AtomicInteger(0)
         val sem = Semaphore(8)
         val results = mutableListOf<ServerNode>()
         coroutineScope {
             list.map { s ->
                 async(Dispatchers.IO) {
-                    if (bestCancel.get()) return@async
+                    if (!isActiveGen(gen)) return@async
                     sem.withPermit {
+                        if (!isActiveGen(gen)) return@withPermit
                         val ms = tcpPing(s.address, s.port)
                         val n = done.incrementAndGet()
                         if (n % 3 == 0 || n == total) {
                             withContext(Dispatchers.Main) {
-                                postProgress("Проверка серверов…", n, total)
+                                if (isActiveGen(gen)) postProgress("Проверка серверов…", n, total)
                             }
                         }
                         if (ms != null && ms >= 0) {
@@ -259,6 +350,7 @@ class VpnControlService : Service() {
                 }
             }.awaitAll()
         }
+        DebugLog.i("control Best scan gen=$gen reachable=${results.size}/$total")
         return results.sortedBy { it.latencyMs ?: Int.MAX_VALUE }
     }
 
@@ -300,7 +392,6 @@ class VpnControlService : Service() {
         val connected = VpEgsVpnService.isConnected
         val mode = Prefs.loadNotifMode(this)
         if (mode == MODE_CONNECTED_ONLY && !connected && statusExtra == null) {
-            // Hide when only-connected mode and offline
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return
@@ -345,7 +436,7 @@ class VpnControlService : Service() {
                     append("Время: ${fmtDuration(sec)}")
                 }
             }
-            if (statusExtra != null && connected.not()) {
+            if (statusExtra != null && !connected) {
                 if (isNotEmpty()) append("\n")
                 append(statusExtra)
             }
@@ -363,22 +454,23 @@ class VpnControlService : Service() {
         max: Int = 100
     ): Notification {
         val open = PendingIntent.getActivity(
-            this, 0,
+            this, 10,
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        // Unique request codes so PendingIntents are not merged incorrectly
         val stopPi = PendingIntent.getService(
-            this, 1,
+            this, 11,
             Intent(this, VpnControlService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val startPi = PendingIntent.getService(
-            this, 2,
+            this, 12,
             Intent(this, VpnControlService::class.java).setAction(ACTION_START),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val bestPi = PendingIntent.getService(
-            this, 3,
+            this, 13,
             Intent(this, VpnControlService::class.java).setAction(ACTION_BEST),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -432,10 +524,8 @@ class VpnControlService : Service() {
                         VpEgsVpnService.lastLivePingMs = ms
                         postStatus(ping = ms)
                     } else {
-                        // refresh duration/speed without ping
                         postStatus()
                     }
-                    // refresh notification often enough for duration clock
                     delay(minOf(interval, 5_000L))
                 } else {
                     delay(interval)
@@ -455,8 +545,17 @@ class VpnControlService : Service() {
     }
 
     override fun onDestroy() {
+        DebugLog.i("control onDestroy bestRunning=${bestRunning.get()}")
         isRunning = false
         livePingJob?.cancel()
+        // Do NOT cancel bestJob / scope permanently via process death path —
+        // if system kills service mid-Best, reset lock so next start works
+        if (bestRunning.get()) {
+            bestCancel.set(true)
+            bestJob?.cancel()
+            bestRunning.set(false)
+            DebugLog.w("control onDestroy: released bestRunning")
+        }
         scope.cancel()
         super.onDestroy()
     }
@@ -470,7 +569,8 @@ class VpnControlService : Service() {
 
     companion object {
         const val CHANNEL = "vpegs_control"
-        const val NOTIF_ID = 42
+        /** Management notification — must differ from VPN tunnel notification. */
+        const val NOTIF_ID = 4201
         const val ACTION_REFRESH = "com.vpegs.ms.CONTROL_REFRESH"
         const val ACTION_STOP = "com.vpegs.ms.CONTROL_STOP"
         const val ACTION_START = "com.vpegs.ms.CONTROL_START"
@@ -483,6 +583,8 @@ class VpnControlService : Service() {
         @Volatile var isRunning: Boolean = false
         private val bestRunning = AtomicBoolean(false)
         private val bestCancel = AtomicBoolean(false)
+        private val bestGeneration = AtomicLong(0)
+        private val bestStartedAt = AtomicLong(0)
 
         fun start(ctx: Context) {
             if (!Prefs.loadNotifEnabled(ctx)) return
