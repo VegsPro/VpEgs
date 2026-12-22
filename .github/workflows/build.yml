@@ -55,18 +55,22 @@ jobs:
         env:
           GRADLE_OPTS: "-Xmx4096m -Dorg.gradle.daemon=false"
         run: gradle assembleDebug --stacktrace --no-daemon
-      - name: Re-sign APK v1+v2+v3 and verify
+      - name: Re-sign APK v1+v2+v3 (mandatory every build)
         run: |
-          set -e
+          set -euo pipefail
           APK=app/build/outputs/apk/debug/app-debug.apk
           test -f "$APK"
           BT="$ANDROID_HOME/build-tools/35.0.0"
-          cp "$APK" "$APK.orig"
-          # Strip signatures
+          test -x "$BT/apksigner"
+          test -x "$BT/zipalign"
+          test -f keystore/vpegs-debug.jks
+
+          # Always strip previous signatures and re-sign from scratch
           zip -d "$APK" 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/*.EC' 'META-INF/MANIFEST.MF' 2>/dev/null || true
           "$BT/zipalign" -f -p 4 "$APK" "$APK.aligned"
-          mv "$APK.aligned" "$APK"
-          # min-sdk 21 forces v1+v2 generation even though app minSdk is 29
+          mv -f "$APK.aligned" "$APK"
+
+          # min-sdk 21 forces v1+v2 even when app minSdk is higher
           "$BT/apksigner" sign \
             --ks keystore/vpegs-debug.jks \
             --ks-pass pass:vpegsdebug \
@@ -78,26 +82,33 @@ jobs:
             --v4-signing-enabled false \
             --min-sdk-version 21 \
             "$APK"
+
           VERIFY=$("$BT/apksigner" verify --verbose --min-sdk-version 21 "$APK" 2>&1)
           echo "$VERIFY"
+
+          # HARD FAIL unless all three schemes are present
           echo "$VERIFY" | grep -F "Verified using v1 scheme (JAR signing): true"
           echo "$VERIFY" | grep -F "Verified using v2 scheme (APK Signature Scheme v2): true"
+          echo "$VERIFY" | grep -F "Verified using v3 scheme (APK Signature Scheme v3): true"
+
+          # Extra sanity
+          unzip -l "$APK" | grep -E 'META-INF/.*\.(SF|RSA)$'
           unzip -t "$APK" | tail -3
           ls -lh "$APK"
+          echo "SIGN_OK v1+v2+v3"
       - uses: actions/upload-artifact@v4
         with:
           name: VpEgs-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
       - if: success()
-        continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ github.run_number }}
           name: VpEgs v${{ github.run_number }}
           body: |
             versionCode=${{ github.run_number }}
-            Signed v1+v2+v3
+            Signature: v1 + v2 + v3 (verified in CI)
           files: app/build/outputs/apk/debug/app-debug.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
