@@ -45,7 +45,9 @@ class VpEgsVpnService : VpnService() {
                 }
                 val gen = ++connectGeneration
                 createNotificationChannel()
+                // Single shared notification id with control service
                 startForeground(NOTIFICATION_ID, buildNotification(name, "запуск…"))
+                try { VpnControlService.start(this) } catch (_: Exception) {}
                 Thread({
                     try {
                         if (gen != connectGeneration) return@Thread
@@ -375,8 +377,22 @@ class VpEgsVpnService : VpnService() {
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = NotificationChannel(CHANNEL_ID, "VpEgs VPN туннель", NotificationManager.IMPORTANCE_LOW)
-            getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
+            val nm = getSystemService(NotificationManager::class.java)
+            // Same channel as control service so updates replace, not duplicate
+            val ch = NotificationChannel(
+                VpnControlService.CHANNEL,
+                "VpEgs VPN",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Состояние и управление VPN"
+                setShowBadge(false)
+            }
+            nm?.createNotificationChannel(ch)
+            // Clear legacy duplicate notification IDs from older builds
+            try {
+                nm?.cancel(42)
+                nm?.cancel(4202)
+            } catch (_: Exception) {}
         }
     }
 
@@ -433,10 +449,15 @@ class VpEgsVpnService : VpnService() {
     }
 
     fun refreshNotification(server: String = currentServerName ?: "", detail: String = "") {
+        // Never post a second notification ID — control service owns the single UI notif
         try {
-            val nm = getSystemService(NotificationManager::class.java)
-            nm?.notify(NOTIFICATION_ID, buildNotification(server, detail))
-        } catch (_: Exception) {}
+            VpnControlService.refresh(this)
+        } catch (_: Exception) {
+            try {
+                val nm = getSystemService(NotificationManager::class.java)
+                nm?.notify(NOTIFICATION_ID, buildNotification(server, detail))
+            } catch (_: Exception) {}
+        }
     }
 
     companion object {
@@ -446,8 +467,8 @@ class VpEgsVpnService : VpnService() {
         const val ACTION_STATE_CHANGED = "com.vpegs.ms.STATE"
         const val EXTRA_SERVER_NAME = "server_name"
         const val EXTRA_CONFIG_JSON = "config_json"
-        const val CHANNEL_ID = "vpegs_vpn_tunnel"
-        const val NOTIFICATION_ID = 4202 // tunnel; control uses 4201
+        const val CHANNEL_ID = VpnControlService.CHANNEL // same channel as control — one visible notif
+        const val NOTIFICATION_ID = VpnControlService.NOTIF_ID // single ID 4201 — no duplicates
 
         @Volatile var isConnected: Boolean = false
         @Volatile var lastError: String? = null

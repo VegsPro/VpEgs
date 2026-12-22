@@ -44,6 +44,12 @@ class VpnControlService : Service() {
         super.onCreate()
         ensureChannel()
         isRunning = true
+        // Purge legacy duplicate notification slots from older app versions
+        try {
+            nm?.cancel(42)
+            nm?.cancel(4202)
+            nm?.cancel(7102)
+        } catch (_: Exception) {}
         // Recover from stuck Best after process kept AtomicBoolean across service death
         if (bestRunning.get() && bestJob?.isActive != true) {
             DebugLog.w("control onCreate: reset stale bestRunning")
@@ -485,6 +491,8 @@ class VpnControlService : Service() {
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setShowWhen(false)
+            .setGroup(GROUP_KEY)
+            .setGroupSummary(false)
         if (progress >= 0) {
             b.setProgress(max, progress.coerceIn(0, max), false)
         }
@@ -569,6 +577,7 @@ class VpnControlService : Service() {
 
     companion object {
         const val CHANNEL = "vpegs_control"
+        const val GROUP_KEY = "vpegs_vpn_group"
         /** Management notification — must differ from VPN tunnel notification. */
         const val NOTIF_ID = 4201
         const val ACTION_REFRESH = "com.vpegs.ms.CONTROL_REFRESH"

@@ -55,6 +55,7 @@ class TileBestConnectService : Service() {
                 if (VpnService.prepare(this@TileBestConnectService) != null) {
                     updateText("Нужно VPN-разрешение — откройте приложение")
                     delay(2000)
+                    try { nm?.cancel(NOTIF_ID) } catch (_: Exception) {}
                     stopSelfSafe()
                     return@launch
                 }
