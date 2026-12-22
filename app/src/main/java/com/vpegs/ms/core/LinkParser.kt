@@ -16,6 +16,17 @@ import java.util.UUID
  */
 object LinkParser {
 
+    /** JSONObject.optInt fails on string values like "443" in some payloads — handle both. */
+    private fun JSONObject.optIntFlex(key: String, fallback: Int): Int {
+        if (!has(key) || isNull(key)) return fallback
+        return when (val v = opt(key)) {
+            is Number -> v.toInt()
+            is String -> v.trim().toIntOrNull() ?: fallback
+            else -> fallback
+        }
+    }
+
+
     /** Stable id so refresh keeps the same server / config mapping. */
     fun stableId(protocol: String, address: String, port: Int, extra: String = ""): String {
         val raw = "${protocol.lowercase()}|${address.lowercase()}|$port|$extra"
@@ -258,15 +269,21 @@ object LinkParser {
             val b64 = link.removePrefix("vmess://").removePrefix("VMESS://")
             val json = String(Base64.decode(b64, Base64.DEFAULT or Base64.URL_SAFE or Base64.NO_WRAP))
             val o = JSONObject(json)
-            val host = o.optString("add")
-            val port = o.optInt("port", 443)
+            val host = o.optString("add").ifBlank { o.optString("address") }
+            if (host.isBlank()) return null
+            val port = o.optIntFlex("port", 443)
+            if (port <= 0) return null
             val uuid = o.optString("id")
+            if (uuid.isBlank()) return null
             val name = o.optString("ps").ifBlank { host }
+            var tls = o.optString("tls")
+            if (tls.equals("true", true) || tls == "1") tls = "tls"
+            val sni = o.optString("sni").ifBlank { o.optString("host") }
             val outbound = XrayConfigBuilder.vmessOutbound(
                 address = host, port = port, uuid = uuid,
-                alterId = o.optInt("aid", 0), security = o.optString("scy", "auto"),
-                network = o.optString("net", "tcp"), path = o.optString("path"),
-                host = o.optString("host"), tls = o.optString("tls")
+                alterId = o.optIntFlex("aid", 0), security = o.optString("scy", "auto").ifBlank { "auto" },
+                network = o.optString("net", "tcp").ifBlank { "tcp" }, path = o.optString("path"),
+                host = o.optString("host").ifBlank { sni }, tls = tls
             )
             val node = ServerNode(
                 id = stableId(Protocol.VMESS.name, host, port, uuid),
@@ -317,7 +334,15 @@ object LinkParser {
             val at = main.lastIndexOf('@')
             val method: String; val password: String; val host: String; val port: Int
             if (at >= 0) {
-                val userPart = String(Base64.decode(main.substring(0, at), Base64.DEFAULT or Base64.URL_SAFE or Base64.NO_WRAP))
+                val userRaw = main.substring(0, at)
+                val userPart = try {
+                    val decoded = String(Base64.decode(userRaw, Base64.DEFAULT or Base64.URL_SAFE or Base64.NO_WRAP))
+                    // Valid method:password always contains ':' after decode
+                    if (':' in decoded) decoded else userRaw
+                } catch (_: Exception) {
+                    // Plain method:password (URL-decoded)
+                    try { URLDecoder.decode(userRaw, "UTF-8") } catch (_: Exception) { userRaw }
+                }
                 val hp = main.substring(at + 1)
                 val colon = userPart.indexOf(':')
                 method = if (colon >= 0) userPart.substring(0, colon) else "aes-256-gcm"

@@ -506,7 +506,7 @@ class MainViewModel : ViewModel() {
     }
 
     /** TCP connect latency; null = unreachable */
-    private suspend fun tcpPing(host: String, port: Int, timeoutMs: Int = 1800): Int? =
+    private suspend fun tcpPing(host: String, port: Int, timeoutMs: Int = 3000): Int? =
         withContext(Dispatchers.IO) {
             if (host.isBlank() || port <= 0) return@withContext null
             try {
@@ -781,7 +781,7 @@ class MainViewModel : ViewModel() {
                     list.map { s ->
                         async(Dispatchers.IO) {
                             sem.withPermit {
-                                val ms = tcpPing(s.address, s.port, 1600)
+                                val ms = tcpPing(s.address, s.port, 3500)
                                 val n = done.incrementAndGet()
                                 withContext(Dispatchers.Main) {
                                     bestScanProgress = 0.1f + 0.7f * (n.toFloat() / total)
@@ -885,7 +885,7 @@ class MainViewModel : ViewModel() {
                 list.map { s ->
                     async(Dispatchers.IO) {
                         sem.withPermit {
-                            val ms = tcpPing(s.address, s.port, 1500)
+                            val ms = tcpPing(s.address, s.port, 3500)
                             val n = done.incrementAndGet()
                             kotlinx.coroutines.withContext(Dispatchers.Main) {
                                 pingingIds = pingingIds - s.id
@@ -945,7 +945,7 @@ class MainViewModel : ViewModel() {
                 list.map { s ->
                     async(Dispatchers.IO) {
                         sem.withPermit {
-                            val ms = tcpPing(s.address, s.port, 1500)
+                            val ms = tcpPing(s.address, s.port, 3500)
                             val n = done.incrementAndGet()
                             withContext(Dispatchers.Main) {
                                 pingingIds = pingingIds - s.id
@@ -2054,11 +2054,14 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
                     seen.add(key)
                 }.take(BuiltInConfigSources.MAX_SERVERS)
 
+                // CRITICAL: remove stale configs FIRST, then write new ones.
+                // Previously we wrote new configs then removed oldIds — stable IDs
+                // matched and wiped the configs we just added → servers visible, VPN dead.
+                val newIds = unique.map { it.node.id }.toSet()
+                val oldIds = servers.filter { it.subscriptionId == BuiltInConfigSources.SUB_ID }.map { it.id }.toSet()
+                (oldIds - newIds).forEach { configByServerId.remove(it) }
                 unique.forEach { configByServerId[it.node.id] = it.configJson }
                 val nodes = unique.map { it.node.copy(subscriptionId = BuiltInConfigSources.SUB_ID) }
-
-                val oldIds = servers.filter { it.subscriptionId == BuiltInConfigSources.SUB_ID }.map { it.id }.toSet()
-                oldIds.forEach { configByServerId.remove(it) }
                 servers = servers.filter { it.subscriptionId != BuiltInConfigSources.SUB_ID } + nodes
 
                 subscriptions = subscriptions.map {
@@ -2069,12 +2072,26 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
                         announce = "VpEgs Config ⭐ · ${nodes.size} серверов"
                     ) else it
                 }
-                if (selectedServer == null && nodes.isNotEmpty()) {
-                    selectServer(nodes.first())
-                } else {
-                    persist()
+                if (nodes.isEmpty()) {
+                    // Keep previous servers/configs on empty parse
+                    workStatus = "VpEgs Config: 0 серверов (список сохранён)"
+                    workProgress = 0f
+                    delay(1500)
+                    workStatus = ""
+                    return@launch
                 }
-                workStatus = if (nodes.isEmpty()) "VpEgs Config ⭐: 0" else "VpEgs Config ⭐: ${nodes.size} серверов"
+                val keep = selectedServer?.id?.let { id -> nodes.find { it.id == id } }
+                when {
+                    keep != null -> {
+                        selectedServer = keep.copy(isSelected = true)
+                        servers = servers.map { it.copy(isSelected = it.id == keep.id) }
+                        persist()
+                    }
+                    selectedServer == null -> selectServer(nodes.first())
+                    else -> persist()
+                }
+                com.vpegs.ms.core.DebugLog.i("builtin refresh nodes=${nodes.size} configs=${configByServerId.size}")
+                workStatus = "VpEgs Config ⭐: ${nodes.size} серверов"
                 workProgress = 1f
                 delay(1000)
                 workStatus = ""

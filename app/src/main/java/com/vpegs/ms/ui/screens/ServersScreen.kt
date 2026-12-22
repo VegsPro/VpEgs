@@ -194,6 +194,30 @@ fun ServersScreen(vm: MainViewModel) {
             )
         }
 
+        // Subscription / ping progress (same workStatus as ViewModel)
+        val status = vm.workStatus
+        val progress = vm.workProgress
+        AnimatedVisibility(visible = status.isNotBlank()) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(GlassSurface.copy(alpha = 0.55f))
+                    .border(1.dp, GlassBorder, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                Text(status, color = GlassText, style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = { progress.coerceIn(0f, 1f).let { if (it <= 0.02f) 0.08f else it } },
+                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+                    color = GlassPrimary,
+                    trackColor = GlassBorder
+                )
+            }
+        }
+
         if (loadError != null) {
             Spacer(Modifier.height(12.dp))
             Text(
