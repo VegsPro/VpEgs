@@ -5,61 +5,71 @@ import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
 /**
- * Built-in VpEgs Config ⭐ — base URL from Firebase, file from host API folder VPN.
- * GET {base}/download/VPN/config.json?key=root
+ * Built-in VpEgs Config ⭐ — VixHub host API.
+ *
+ * Canonical source (VixHub):
+ *   https://vix.mstrblock.workers.dev/download/VPN/config.json?key=vpn
+ *
+ * Response shape (verified):
+ *   { "updated_at": "...", "count": N, "configs": [ "vmess://...", "ss://...", ... ] }
  */
 object BuiltInConfigSources {
     const val SUB_ID = "vpegs-builtin"
     const val SUB_NAME = "VpEgs Config ⭐"
 
-    const val FIREBASE_BASE_URL =
-        "https://vix-hub-3caca-default-rtdb.firebaseio.com/base_url.json"
+    /** Primary VixHub download URL — only source for built-in servers. */
+    const val PRIMARY_URL =
+        "https://vix.mstrblock.workers.dev/download/VPN/config.json?key=vpn"
 
-    /** Folder + file on Go Host (API.md) */
     const val FOLDER = "VPN"
     const val FILENAME = "config.json"
-    const val FOLDER_KEY = "root"
+    const val FOLDER_KEY = "vpn"
+    const val HOST_BASE = "https://vix.mstrblock.workers.dev"
 
-    /** Fallback if Firebase is unreachable */
-    const val FALLBACK_BASE = "https://vix.mstrblock.workers.dev"
+    /** Soft cap matching current VixHub payload size. */
+    const val MAX_SERVERS = 200
 
-    const val MAX_SERVERS = 150
+    /** Stable URL stored on the subscription row. */
+    const val SUB_URL: String = PRIMARY_URL
 
     /**
-     * Resolve live download URL:
-     * 1) Firebase base_url.json
-     * 2) FALLBACK_BASE
-     * → {base}/download/VPN/config.json?key=root
+     * Resolve download URL. Always prefers [PRIMARY_URL].
+     * Optional alternate hosts may be tried by callers on hard failure.
      */
-    fun resolveDownloadUrl(client: OkHttpClient = defaultClient()): String {
-        val base = fetchBaseUrl(client)?.trimEnd('/') ?: FALLBACK_BASE.trimEnd('/')
-        return "$base/download/$FOLDER/$FILENAME?key=$FOLDER_KEY"
-    }
+    fun resolveDownloadUrl(client: OkHttpClient = defaultClient()): String = PRIMARY_URL
 
-    fun fetchBaseUrl(client: OkHttpClient = defaultClient()): String? {
-        return try {
-            val req = Request.Builder()
-                .url(FIREBASE_BASE_URL)
-                .header("Accept", "application/json")
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return null
-                val raw = resp.body?.string()?.trim().orEmpty()
-                val url = raw.trim().trim('"').trim()
-                if (url.startsWith("http")) url else null
-            }
-        } catch (_: Exception) {
-            null
-        }
-    }
+    /** Ordered candidate URLs for resilient fetch (first = canonical). */
+    fun candidateUrls(): List<String> = listOf(PRIMARY_URL)
 
-    private fun defaultClient(): OkHttpClient =
+    fun defaultClient(): OkHttpClient =
         OkHttpClient.Builder()
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(45, TimeUnit.SECONDS)
             .followRedirects(true)
             .build()
 
-    val SUB_URL: String
-        get() = "$FALLBACK_BASE/download/$FOLDER/$FILENAME?key=$FOLDER_KEY"
+    /** Lightweight HEAD/GET probe used in debug; does not log body. */
+    fun probe(client: OkHttpClient = defaultClient()): ProbeResult {
+        return try {
+            val req = Request.Builder()
+                .url(PRIMARY_URL)
+                .header("Accept", "application/json")
+                .header("User-Agent", "VpEgs/2.4")
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                ProbeResult(resp.code, body.length, body.startsWith("{"))
+            }
+        } catch (e: Exception) {
+            ProbeResult(-1, 0, false, e.message)
+        }
+    }
+
+    data class ProbeResult(
+        val httpCode: Int,
+        val bytes: Int,
+        val looksJson: Boolean,
+        val error: String? = null
+    )
 }

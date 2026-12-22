@@ -185,16 +185,28 @@ object SubscriptionUpdater {
     private fun updateBuiltinLocked(ctx: Context, opId: String): Result {
         return try {
             val http = client()
-            val url = BuiltInConfigSources.resolveDownloadUrl(http)
-            DebugLog.i("op=$opId builtin fetch host=${url.substringAfter("://").substringBefore("/")}")
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", "VpEgs/2.0")
-                .header("Accept", "application/json, text/plain, */*")
-                .build()
-            val body = http.newCall(req).execute().use { r ->
-                if (!r.isSuccessful) throw IllegalStateException("HTTP ${r.code}")
-                r.body?.string().orEmpty()
+            var body: String? = null
+            var lastErr: Exception? = null
+            for (url in BuiltInConfigSources.candidateUrls()) {
+                try {
+                    DebugLog.i("op=$opId builtin fetch ${url.substringAfter("://").substringBefore("?")}")
+                    val req = Request.Builder()
+                        .url(url)
+                        .header("User-Agent", "VpEgs/2.4")
+                        .header("Accept", "application/json, text/plain, */*")
+                        .build()
+                    body = http.newCall(req).execute().use { r ->
+                        if (!r.isSuccessful) throw IllegalStateException("HTTP ${r.code}")
+                        r.body?.string().orEmpty()
+                    }
+                    if (!body.isNullOrBlank()) break
+                } catch (e: Exception) {
+                    lastErr = e
+                    DebugLog.w("op=$opId builtin try fail: ${e.message}")
+                }
+            }
+            if (body.isNullOrBlank()) {
+                throw lastErr ?: IllegalStateException("empty builtin body")
             }
             val links = extractLinks(body).take(BuiltInConfigSources.MAX_SERVERS)
             if (links.isEmpty()) {

@@ -2019,7 +2019,7 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
                     .followRedirects(true)
                     .build()
                 val body = withContext(Dispatchers.IO) {
-                    val url = BuiltInConfigSources.resolveDownloadUrl(client)
+                    val url = BuiltInConfigSources.PRIMARY_URL
                     val req = okhttp3.Request.Builder()
                         .url(url)
                         .header("User-Agent", "VpEgs/${BuildConfig.VERSION_NAME}")
