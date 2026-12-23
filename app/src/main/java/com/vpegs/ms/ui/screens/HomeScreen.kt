@@ -36,7 +36,7 @@ import com.vpegs.ms.viewmodel.MainViewModel
 fun HomeScreen(vm: MainViewModel) {
     val ctx = LocalContext.current
     val activity = ctx as? Activity
-    val connected = vm.(connState == ConnState.CONNECTED || connState == ConnState.NO_INTERNET)
+    val connected = vm.connState == ConnState.CONNECTED || vm.connState == ConnState.NO_INTERNET
     val connecting = vm.connState == ConnState.CONNECTING || vm.connState == ConnState.DISCONNECTING
     val server = vm.selectedServer
     val sub = server?.let { s -> vm.subscriptions.find { it.id == s.subscriptionId } }
@@ -54,7 +54,17 @@ fun HomeScreen(vm: MainViewModel) {
         }
     }
 
-    Column(
+    
+    if (vm.connState == ConnState.NO_INTERNET) {
+        Text(
+            "Туннель есть, интернет через VPN недоступен — смените сервер",
+            color = GlassWarning,
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(bottom = 8.dp)
+        )
+    }
+
+Column(
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
@@ -118,8 +128,8 @@ fun HomeScreen(vm: MainViewModel) {
         }
         Text(
             when (vm.connState) {
+                ConnState.CONNECTED -> "Подключено"
                 ConnState.NO_INTERNET -> "Нет интернета"
-                        ConnState.CONNECTED -> "Подключено"
                 ConnState.CONNECTING -> "Подключение…"
                 ConnState.DISCONNECTING -> "Отключение…"
                 else -> "Отключено"
