@@ -690,15 +690,18 @@ private fun AppRow(app: AppProxyItem, onToggle: () -> Unit, onAdToggle: () -> Un
                 )
                 GlassSwitch(checked = app.proxyEnabled, onCheckedChange = { onToggle() })
             }
-            Spacer(Modifier.width(4.dp))
-            Checkbox(
-                checked = app.adBlockEnabled,
-                onCheckedChange = { onAdToggle() },
-                colors = CheckboxDefaults.colors(
-                    checkedColor = GlassPrimary,
-                    uncheckedColor = GlassTextMuted
+            Spacer(Modifier.width(8.dp))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    "Ads",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (app.adBlockEnabled) GlassPrimary else GlassTextMuted
                 )
-            )
+                GlassSwitch(
+                    checked = app.adBlockEnabled,
+                    onCheckedChange = { onAdToggle() }
+                )
+            }
         }
     }
 }

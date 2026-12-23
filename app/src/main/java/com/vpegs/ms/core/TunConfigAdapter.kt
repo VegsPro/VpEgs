@@ -71,8 +71,12 @@ object TunConfigAdapter {
         val whitelist = adWhitelist.map { normalizeDomain(it) }
             .filter { it.isNotBlank() }.distinct().take(50)
 
-        // Prefer compact builtin; never inject tens of thousands of rules
-        val adsBase = if (adDomains.isEmpty()) AdBlockEngine.BUILTIN else adDomains
+        // Always include BUILTIN first; then remote/extra — cap total
+        val adsBase = LinkedHashSet<String>()
+        if (blockAds) {
+            AdBlockEngine.BUILTIN.forEach { adsBase.add(it) }
+            adDomains.forEach { adsBase.add(it) }
+        }
         val ads = adsBase.map { normalizeDomain(it) }
             .filter { it.isNotBlank() && it !in whitelist }
             .distinct()

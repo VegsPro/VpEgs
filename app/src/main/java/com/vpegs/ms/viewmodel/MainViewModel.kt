@@ -375,7 +375,46 @@ class MainViewModel : ViewModel() {
         if (resultCode == Activity.RESULT_OK) connect(activity)
     }
 
+    private fun mapServiceConnState(): ConnState {
+        return when {
+            !VpEgsVpnService.isConnected -> ConnState.DISCONNECTED
+            !VpEgsVpnService.trafficOk -> ConnState.NO_INTERNET
+            else -> ConnState.CONNECTED
+        }
+    }
+
+    private fun softReconnectVpn(reason: String) {
+        if (connState != ConnState.CONNECTED && connState != ConnState.NO_INTERNET) return
+        val ctx = appContext ?: return
+        val server = selectedServer ?: return
+        val cfg = configByServerId[server.id] ?: return
+        viewModelScope.launch {
+            com.vpegs.ms.core.DebugLog.i("softReconnect: $reason")
+            try {
+                ctx.startService(Intent(ctx, VpEgsVpnService::class.java).apply {
+                    action = VpEgsVpnService.ACTION_DISCONNECT
+                })
+            } catch (_: Exception) {}
+            var w = 0
+            while (VpEgsVpnService.isConnected && w < 25) {
+                kotlinx.coroutines.delay(200); w++
+            }
+            kotlinx.coroutines.delay(300)
+            try {
+                ctx.startForegroundService(Intent(ctx, VpEgsVpnService::class.java).apply {
+                    action = VpEgsVpnService.ACTION_CONNECT
+                    putExtra(VpEgsVpnService.EXTRA_SERVER_NAME, "${server.flag} ${server.name}")
+                    putExtra(VpEgsVpnService.EXTRA_CONFIG_JSON, cfg)
+                })
+                connState = ConnState.CONNECTING
+            } catch (e: Exception) {
+                com.vpegs.ms.core.DebugLog.e("softReconnect", e)
+            }
+        }
+    }
+
     private fun connect(ctx: Context) {
+
         var server = selectedServer ?: return
         var cfg = configByServerId[server.id]
         // Recover after background refresh: reload maps / match by address
@@ -383,6 +422,10 @@ class MainViewModel : ViewModel() {
             try {
                 configByServerId.putAll(Prefs.loadConfigs(ctx))
                 cfg = configByServerId[server.id]
+                if (cfg.isNullOrBlank()) {
+                    cfg = com.vpegs.ms.data.SecureStore.getConfig(ctx, server.id)
+                    if (!cfg.isNullOrBlank()) configByServerId[server.id] = cfg
+                }
             } catch (_: Exception) {}
         }
         if (cfg.isNullOrBlank()) {
@@ -434,8 +477,9 @@ class MainViewModel : ViewModel() {
             repeat(40) {
                 delay(500)
                 if (VpEgsVpnService.isConnected) {
-                    lastError = null
-                    connState = ConnState.CONNECTED
+                    if (VpEgsVpnService.trafficOk) lastError = null
+                    else lastError = VpEgsVpnService.lastError ?: "Нет интернета через VPN"
+                    connState = mapServiceConnState()
                     startStats()
                     refreshPublicIp()
                     appContext?.let { VpEgsTileService.requestUpdate(it) }
@@ -1253,10 +1297,16 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
         }
         systemVpnActive = vpn && VpEgsVpnService.isConnected
         otherVpnActive = vpn && !VpEgsVpnService.isConnected
-        if (VpEgsVpnService.isConnected && connState != ConnState.CONNECTED) {
-            connState = ConnState.CONNECTED
+        if (VpEgsVpnService.isConnected) {
+            val mapped = mapServiceConnState()
+            if (connState != mapped) connState = mapped
+            if (!VpEgsVpnService.trafficOk && VpEgsVpnService.lastError != null) {
+                lastError = VpEgsVpnService.lastError
+            }
             startStats()
-        } else if (!VpEgsVpnService.isConnected && connState == ConnState.CONNECTED) {
+        } else if (!VpEgsVpnService.isConnected &&
+            (connState == ConnState.CONNECTED || connState == ConnState.NO_INTERNET)
+        ) {
             connState = ConnState.DISCONNECTED
         }
     }
@@ -1934,10 +1984,16 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
 
     private fun persistAdBlock() {
         val pkgs = appProxyList.filter { it.adBlockEnabled }.map { it.packageName }.toSet()
-        appContext?.let { Prefs.saveAdBlockPackages(it, pkgs) }
-        if (connState == ConnState.CONNECTED) {
-            lastError = if (pkgs.isEmpty()) "Реклама: выкл · переподключите VPN"
-            else "Реклама: ${pkgs.size} прилож. · переподключите VPN"
+        appContext?.let {
+            Prefs.saveAdBlockPackages(it, pkgs)
+            // dual write already in Prefs — log count for diagnostics
+            com.vpegs.ms.core.DebugLog.i("adblock save pkgs=${pkgs.size}")
+        }
+        if (connState == ConnState.CONNECTED || connState == ConnState.NO_INTERNET) {
+            lastError = if (pkgs.isEmpty()) "Реклама: выкл · переподключение…"
+            else "Реклама: ${pkgs.size} прилож. · применение…"
+            // Auto soft-reconnect so Xray rules reload without manual checkbox dance
+            softReconnectVpn("adblock")
         }
     }
 

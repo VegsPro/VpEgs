@@ -57,16 +57,19 @@ object AdBlockEngine {
     fun metaFile(ctx: Context) = File(ctx.filesDir, META_FILE)
 
     fun loadDomains(ctx: Context): List<String> {
+        // Always put BUILTIN first so take(MAX) keeps high-value domains
+        val out = LinkedHashSet<String>()
+        out.addAll(BUILTIN)
         val f = listFile(ctx)
-        if (!f.exists() || f.length() < 16) return BUILTIN
-        return try {
-            f.readLines()
-                .map { it.trim().lowercase() }
-                .filter { it.isNotEmpty() && !it.startsWith("#") && '.' in it }
-                .distinct()
-        } catch (_: Exception) {
-            BUILTIN
+        if (f.exists() && f.length() >= 16) {
+            try {
+                f.readLines()
+                    .map { it.trim().lowercase() }
+                    .filter { it.isNotEmpty() && !it.startsWith("#") && '.' in it }
+                    .forEach { out.add(it) }
+            } catch (_: Exception) {}
         }
+        return out.toList()
     }
 
     fun lastUpdateInfo(ctx: Context): String {

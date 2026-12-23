@@ -74,4 +74,4 @@ data class ConnectionStats(
     val speedDown: String = "0 B/s"
 )
 
-enum class ConnState { DISCONNECTED, CONNECTING, CONNECTED, DISCONNECTING }
+enum class ConnState { DISCONNECTED, CONNECTING, CONNECTED, NO_INTERNET, DISCONNECTING }

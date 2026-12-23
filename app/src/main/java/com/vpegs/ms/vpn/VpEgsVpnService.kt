@@ -19,8 +19,12 @@ import libv2ray.CoreController
 import libv2ray.Libv2ray
 import java.io.File
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
 import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.Socket
+import java.net.URL
+import android.system.OsConstants
 import java.util.HashSet
 
 /**
@@ -163,12 +167,12 @@ class VpEgsVpnService : VpnService() {
         // 2) System TUN
         val builder = Builder()
             .setSession("VpEgs · $serverName")
-            .setMtu(1500)
+            .setMtu(1280)
             .addAddress("10.8.0.2", 30)
             .addRoute("0.0.0.0", 0)
             .addDnsServer("1.1.1.1")
             .addDnsServer("8.8.8.8")
-            .setBlocking(true)
+            .setBlocking(false)
 
         val blockIpv6 = try {
             getSharedPreferences("vpegs_data", MODE_PRIVATE).getBoolean("block_ipv6", true)
@@ -178,6 +182,9 @@ class VpEgsVpnService : VpnService() {
                 builder.addAddress("fd00:8:8:8::2", 126)
                 builder.addRoute("::", 0)
             } catch (_: Exception) {}
+        } else if (Build.VERSION.SDK_INT >= 33) {
+            // IPv4-only tunnel — avoid blackholed IPv6 when no IPv6 route
+            try { builder.allowFamily(OsConstants.AF_INET) } catch (_: Exception) {}
         }
         // DNS only via tunnel (leak protection)
         try {
@@ -268,14 +275,16 @@ class VpEgsVpnService : VpnService() {
         hevConf.writeText(
             """
             tunnel:
-              mtu: 1500
+              mtu: 1280
               ipv4: 10.8.0.2
             socks5:
               port: 10808
               address: 127.0.0.1
               udp: 'udp'
             misc:
-              connect-timeout: 10000
+              connect-timeout: 12000
+              read-write-timeout: 60000
+              log-level: warn
             """.trimIndent()
         )
         val hevOk = try {
@@ -290,18 +299,79 @@ class VpEgsVpnService : VpnService() {
         }
 
         isConnected = true
-                Companion.connectedSinceMs = System.currentTimeMillis()
-                try { VpnControlService.refresh(this) } catch (_: Exception) {}
-        lastError = null
+        trafficOk = false
+        Companion.connectedSinceMs = System.currentTimeMillis()
         currentServerName = serverName
         currentConfigJson = configJson
+        try { VpnControlService.refresh(this) } catch (_: Exception) {}
+
+        // Real traffic check via local SOCKS (not via TUN — we are disallowed)
+        var ok = verifyInternetViaSocks()
+        if (!ok) {
+            Log.w(TAG, "traffic probe fail — retry hev once")
+            try { TProxyService.TProxyStopService() } catch (_: Exception) {}
+            Thread.sleep(200)
+            try {
+                TProxyService.TProxyStartService(hevConf.absolutePath, pfd.fd)
+            } catch (e: Throwable) {
+                Log.e(TAG, "hev retry", e)
+            }
+            Thread.sleep(400)
+            ok = verifyInternetViaSocks()
+        }
+        trafficOk = ok
+        if (ok) {
+            lastError = null
+            Log.i(TAG, "VPN UP (socks+hev) traffic=OK")
+            com.vpegs.ms.core.DebugLog.i("vpn traffic OK")
+        } else {
+            lastError = "Туннель есть, интернет через VPN недоступен"
+            Log.w(TAG, "VPN UP but NO INTERNET via SOCKS")
+            com.vpegs.ms.core.DebugLog.w("vpn traffic FAIL")
+        }
         val bypassCount = try {
             val sp = getSharedPreferences("vpegs_data", MODE_PRIVATE)
             (sp.getStringSet("bypass_pkgs", emptySet()) ?: emptySet()).size
         } catch (_: Exception) { 0 }
-        startForeground(NOTIFICATION_ID, buildNotification(serverName, "обход:$bypassCount"))
-        Log.i(TAG, "VPN UP (socks+hev)")
+        val detail = if (ok) "обход:$bypassCount" else "нет интернета"
+        startForeground(NOTIFICATION_ID, buildNotification(serverName, detail))
         try { com.vpegs.ms.ui.tile.VpEgsTileService.requestUpdate(this) } catch (_: Exception) {}
+        // Log adblock application
+        try {
+            val adN = com.vpegs.ms.data.Prefs.loadAdBlockPackages(this).size
+            com.vpegs.ms.core.DebugLog.i("vpn adblock_pkgs=$adN")
+        } catch (_: Exception) {}
+    }
+
+    /** HTTP probe through Xray SOCKS — proves proxy path works. */
+    private fun verifyInternetViaSocks(): Boolean {
+        val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", 10808))
+        val urls = listOf(
+            "http://connectivitycheck.gstatic.com/generate_204",
+            "http://cp.cloudflare.com/",
+            "http://1.1.1.1/"
+        )
+        for (u in urls) {
+            try {
+                val conn = (URL(u).openConnection(proxy) as HttpURLConnection).apply {
+                    instanceFollowRedirects = false
+                    connectTimeout = 7000
+                    readTimeout = 7000
+                    requestMethod = "GET"
+                    useCaches = false
+                }
+                val code = try {
+                    conn.connect()
+                    conn.responseCode
+                } finally {
+                    try { conn.disconnect() } catch (_: Exception) {}
+                }
+                if (code == 204 || code in 200..399) return true
+            } catch (e: Exception) {
+                Log.d(TAG, "probe $u: ${e.message}")
+            }
+        }
+        return false
     }
 
     private fun portOpen(port: Int): Boolean = try {
@@ -353,6 +423,7 @@ class VpEgsVpnService : VpnService() {
         try { tunInterface?.close() } catch (_: Exception) {}
         tunInterface = null
         isConnected = false
+        trafficOk = true
         currentServerName = null
     }
 
@@ -471,6 +542,8 @@ class VpEgsVpnService : VpnService() {
         const val NOTIFICATION_ID = VpnControlService.NOTIF_ID // single ID 4201 — no duplicates
 
         @Volatile var isConnected: Boolean = false
+        /** False when tunnel up but SOCKS HTTP probe fails. */
+        @Volatile var trafficOk: Boolean = true
         @Volatile var lastError: String? = null
         @Volatile var killSwitchArmed: Boolean = false
         @Volatile var lastHandshakeOk: Long = 0L
