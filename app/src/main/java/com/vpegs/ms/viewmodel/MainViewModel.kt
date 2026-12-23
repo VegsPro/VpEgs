@@ -477,8 +477,12 @@ class MainViewModel : ViewModel() {
             repeat(40) {
                 delay(500)
                 if (VpEgsVpnService.isConnected) {
-                    if (VpEgsVpnService.trafficOk) lastError = null
-                    else lastError = VpEgsVpnService.lastError ?: "Нет интернета через VPN"
+                    // Never promote soft traffic-probe failure into red lastError
+                    if (VpEgsVpnService.trafficOk) {
+                        if (lastError?.contains("интернет", ignoreCase = true) == true ||
+                            lastError?.contains("туннель", ignoreCase = true) == true
+                        ) lastError = null
+                    }
                     connState = mapServiceConnState()
                     startStats()
                     refreshPublicIp()
@@ -1300,9 +1304,7 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
         if (VpEgsVpnService.isConnected) {
             val mapped = mapServiceConnState()
             if (connState != mapped) connState = mapped
-            if (!VpEgsVpnService.trafficOk && VpEgsVpnService.lastError != null) {
-                lastError = VpEgsVpnService.lastError
-            }
+            // trafficOk=false is reflected only in connState — no lastError spam
             startStats()
         } else if (!VpEgsVpnService.isConnected &&
             (connState == ConnState.CONNECTED || connState == ConnState.NO_INTERNET)

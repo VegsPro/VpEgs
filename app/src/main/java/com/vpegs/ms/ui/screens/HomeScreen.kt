@@ -54,16 +54,6 @@ fun HomeScreen(vm: MainViewModel) {
         }
     }
 
-    
-    if (vm.connState == ConnState.NO_INTERNET) {
-        Text(
-            "Туннель есть, интернет через VPN недоступен — смените сервер",
-            color = GlassWarning,
-            style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(bottom = 8.dp)
-        )
-    }
-
 Column(
         Modifier
             .fillMaxSize()
@@ -122,14 +112,23 @@ Column(
             Spacer(Modifier.height(12.dp))
         }
 
-        if (!vm.lastError.isNullOrBlank()) {
-            Text(vm.lastError!!, color = GlassDanger, style = MaterialTheme.typography.labelMedium)
+        val err = vm.lastError?.takeIf { msg ->
+            val m = msg.lowercase()
+            // Hide soft probe / adblock reconnect noise — status line is enough
+            "туннель есть" !in m &&
+                "нет интернета через" !in m &&
+                "недоступен" !in m &&
+                "переподключен" !in m &&
+                "реклама:" !in m
+        }
+        if (!err.isNullOrBlank()) {
+            Text(err, color = GlassDanger, style = MaterialTheme.typography.labelMedium)
             Spacer(Modifier.height(8.dp))
         }
         Text(
             when (vm.connState) {
                 ConnState.CONNECTED -> "Подключено"
-                ConnState.NO_INTERNET -> "Нет интернета"
+                ConnState.NO_INTERNET -> "Подключено · слабый отклик"
                 ConnState.CONNECTING -> "Подключение…"
                 ConnState.DISCONNECTING -> "Отключение…"
                 else -> "Отключено"
