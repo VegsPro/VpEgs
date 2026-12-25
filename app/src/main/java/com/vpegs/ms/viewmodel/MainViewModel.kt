@@ -77,7 +77,6 @@ class MainViewModel : ViewModel() {
     var homeLayout by mutableStateOf(HomeLayoutConfig())
     var homeEditorOpen by mutableStateOf(false)
     var homeEditorDraft by mutableStateOf<HomeLayoutConfig?>(null)
-        private set
     var isScanningBest by mutableStateOf(false)
         private set
     var bestScanStatus by mutableStateOf("")
