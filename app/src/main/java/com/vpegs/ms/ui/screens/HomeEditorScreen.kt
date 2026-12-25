@@ -1,22 +1,14 @@
 package com.vpegs.ms.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -24,21 +16,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
-import androidx.compose.ui.graphics.Color
-import com.vpegs.ms.data.HomeElementConfig
 import com.vpegs.ms.data.HomeElementType
 import com.vpegs.ms.data.HomeLayoutConfig
 import com.vpegs.ms.data.HomeSizeMode
 import com.vpegs.ms.ui.theme.*
 import com.vpegs.ms.viewmodel.MainViewModel
 
-private enum class EditorSheet { None, Elements, Appearance, Size, Layers }
+private enum class EditorSheet { None, Elements, Appearance, Size }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,7 +62,6 @@ fun HomeEditorScreen(vm: MainViewModel) {
     }
 
     val selected = draft.elements.find { it.id == selectedId }
-    val visibleSorted = remember(draft) { draft.sortedAll() }
 
     Scaffold(
         containerColor = GlassBg,
@@ -86,7 +70,7 @@ fun HomeEditorScreen(vm: MainViewModel) {
                 Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = { vm.cancelHomeEditor() }) {
@@ -99,10 +83,16 @@ fun HomeEditorScreen(vm: MainViewModel) {
                     modifier = Modifier.weight(1f)
                 )
                 IconButton(onClick = { undo() }, enabled = undoStack.isNotEmpty()) {
-                    Icon(Icons.Outlined.Undo, "Undo", tint = if (undoStack.isNotEmpty()) GlassPrimary else GlassTextMuted)
+                    Icon(
+                        Icons.Outlined.Undo, null,
+                        tint = if (undoStack.isNotEmpty()) GlassPrimary else GlassTextMuted
+                    )
                 }
                 IconButton(onClick = { redo() }, enabled = redoStack.isNotEmpty()) {
-                    Icon(Icons.Outlined.Redo, "Redo", tint = if (redoStack.isNotEmpty()) GlassPrimary else GlassTextMuted)
+                    Icon(
+                        Icons.Outlined.Redo, null,
+                        tint = if (redoStack.isNotEmpty()) GlassPrimary else GlassTextMuted
+                    )
                 }
             }
         },
@@ -111,15 +101,14 @@ fun HomeEditorScreen(vm: MainViewModel) {
                 Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .background(GlassSurface.copy(alpha = 0.92f))
+                    .background(GlassSurface.copy(alpha = 0.95f))
                     .border(1.dp, GlassBorder)
                     .padding(horizontal = 8.dp, vertical = 8.dp)
             ) {
-                // Presets
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf(
@@ -144,14 +133,13 @@ fun HomeEditorScreen(vm: MainViewModel) {
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    EditorTool("Элементы", Icons.Outlined.List) { sheet = EditorSheet.Elements }
-                    EditorTool("Вид", Icons.Outlined.Palette) {
+                    ToolBtn("Элементы", Icons.Outlined.List) { sheet = EditorSheet.Elements }
+                    ToolBtn("Вид", Icons.Outlined.Palette) {
                         if (selectedId != null) sheet = EditorSheet.Appearance
                     }
-                    EditorTool("Размер", Icons.Outlined.PhotoSizeSelectLarge) {
+                    ToolBtn("Размер", Icons.Outlined.PhotoSizeSelectLarge) {
                         if (selectedId != null) sheet = EditorSheet.Size
                     }
-                    EditorTool("Слои", Icons.Outlined.Layers) { sheet = EditorSheet.Layers }
                     Button(
                         onClick = { vm.saveHomeEditor() },
                         colors = ButtonDefaults.buttonColors(containerColor = GlassPrimary),
@@ -161,76 +149,26 @@ fun HomeEditorScreen(vm: MainViewModel) {
             }
         }
     ) { pad ->
-        // Live preview — reorderable list of real-looking blocks
-        var draggingId by remember { mutableStateOf<String?>(null) }
-        var dragOffset by remember { mutableFloatStateOf(0f) }
-        val density = LocalDensity.current
-        val itemH = with(density) { 72.dp.toPx() }
-
-        LazyColumn(
-            Modifier
-                .fillMaxSize()
-                .padding(pad)
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(vertical = 12.dp)
-        ) {
-            itemsIndexed(visibleSorted, key = { _, e -> e.id }) { index, el ->
-                if (!el.visible) return@itemsIndexed
-                val isSel = el.id == selectedId
-                val isDrag = el.id == draggingId
-                val scale by animateFloatAsState(if (isDrag) 1.03f else 1f, label = "scale")
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .zIndex(if (isDrag) 2f else 0f)
-                        .graphicsLayer {
-                            translationY = if (isDrag) dragOffset else 0f
-                            shadowElevation = if (isDrag) 12f else 0f
-                            this.scaleX = scale
-                            this.scaleY = scale
-                        }
-                        .clip(RoundedCornerShape(el.cornerRadius.dp))
-                        .then(
-                            if (isSel) Modifier.border(2.dp, GlassPrimary, RoundedCornerShape(el.cornerRadius.dp))
-                            else Modifier
-                        )
-                        .pointerInput(el.id, visibleSorted) {
-                            detectDragGesturesAfterLongPress(
-                                onDragStart = {
-                                    draggingId = el.id
-                                    selectedId = el.id
-                                    dragOffset = 0f
-                                },
-                                onDragCancel = { draggingId = null; dragOffset = 0f },
-                                onDragEnd = {
-                                    val from = visibleSorted.indexOfFirst { it.id == draggingId }
-                                    val shift = (dragOffset / itemH).toInt()
-                                    val to = (from + shift).coerceIn(0, visibleSorted.lastIndex)
-                                    if (from >= 0 && to != from) {
-                                        val mutable = visibleSorted.toMutableList()
-                                        val item = mutable.removeAt(from)
-                                        mutable.add(to, item)
-                                        applyDraft(
-                                            draft.copy(
-                                                elements = draft.elements.map { e ->
-                                                    val ni = mutable.indexOfFirst { it.id == e.id }
-                                                    if (ni >= 0) e.copy(order = ni) else e
-                                                }.sortedBy { it.order }.mapIndexed { i, e -> e.copy(order = i) }
-                                            )
-                                        )
-                                    }
-                                    draggingId = null
-                                    dragOffset = 0f
-                                },
-                                onDrag = { c, a -> c.consume(); dragOffset += a.y }
-                            )
-                        }
-                        .clickable { selectedId = el.id }
-                ) {
-                    EditorPreviewBlock(el, vm)
+        // SAME renderer as HomeScreen — temporary draft config
+        Box(Modifier.fillMaxSize().padding(pad)) {
+            HomeScreenContent(
+                vm = vm,
+                layout = draft,
+                editMode = true,
+                selectedId = selectedId,
+                onSelect = { selectedId = it },
+                onReorder = { from, to ->
+                    val visible = draft.sortedVisible().toMutableList()
+                    if (from !in visible.indices || to !in visible.indices) return@HomeScreenContent
+                    val item = visible.removeAt(from)
+                    visible.add(to, item)
+                    // Merge: re-order all elements by new visible order, keep hidden at end
+                    val hidden = draft.elements.filter { !it.visible }
+                    val newEls = visible.mapIndexed { i, e -> e.copy(order = i) } +
+                        hidden.mapIndexed { i, e -> e.copy(order = visible.size + i) }
+                    applyDraft(draft.copy(elements = newEls))
                 }
-            }
+            )
         }
     }
 
@@ -240,17 +178,17 @@ fun HomeEditorScreen(vm: MainViewModel) {
             containerColor = GlassSurface
         ) {
             when (sheet) {
-                EditorSheet.Elements, EditorSheet.Layers -> {
+                EditorSheet.Elements -> {
                     Text(
                         "Элементы",
                         style = MaterialTheme.typography.titleMedium,
                         color = GlassText,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        modifier = Modifier.padding(16.dp)
                     )
                     LazyColumn(
                         Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 420.dp)
+                            .heightIn(max = 400.dp)
                             .padding(horizontal = 12.dp)
                     ) {
                         items(draft.sortedAll(), key = { it.id }) { el ->
@@ -261,15 +199,18 @@ fun HomeEditorScreen(vm: MainViewModel) {
                                         selectedId = el.id
                                         sheet = EditorSheet.None
                                     }
-                                    .padding(vertical = 10.dp, horizontal = 4.dp),
+                                    .padding(vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(elementTitle(el.type), color = GlassText, modifier = Modifier.weight(1f))
+                                Text(titleOf(el.type), color = GlassText, modifier = Modifier.weight(1f))
                                 Switch(
                                     checked = el.visible,
                                     onCheckedChange = { v ->
-                                        // Power/status always visible for safety
-                                        if (!v && el.type in setOf(HomeElementType.POWER, HomeElementType.STATUS)) return@Switch
+                                        if (!v && el.type in setOf(
+                                                HomeElementType.POWER,
+                                                HomeElementType.STATUS
+                                            )
+                                        ) return@Switch
                                         applyDraft(
                                             draft.copy(
                                                 elements = draft.elements.map {
@@ -280,18 +221,18 @@ fun HomeEditorScreen(vm: MainViewModel) {
                                     }
                                 )
                             }
-                            HorizontalDivider(color = GlassBorder.copy(alpha = 0.5f))
+                            HorizontalDivider(color = GlassBorder.copy(0.4f))
                         }
                     }
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(20.dp))
                 }
                 EditorSheet.Appearance -> {
                     val el = selected
-                    if (el == null) {
-                        Text("Сначала выберите элемент", color = GlassTextMuted, modifier = Modifier.padding(16.dp))
-                    } else {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(elementTitle(el.type), color = GlassText, style = MaterialTheme.typography.titleMedium)
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (el == null) {
+                            Text("Выберите элемент на экране", color = GlassTextMuted)
+                        } else {
+                            Text(titleOf(el.type), color = GlassText, style = MaterialTheme.typography.titleMedium)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Фон", color = GlassText, modifier = Modifier.weight(1f))
                                 Switch(
@@ -325,10 +266,11 @@ fun HomeEditorScreen(vm: MainViewModel) {
                                     }
                                 )
                             }
-                            Text("Скругление: ${el.cornerRadius}", color = GlassTextMuted)
+                            Text("Скругление ${el.cornerRadius}", color = GlassTextMuted)
                             Slider(
                                 value = el.cornerRadius.toFloat(),
                                 onValueChange = { v ->
+                                    // live preview without undo spam
                                     vm.homeEditorDraft = draft.copy(
                                         elements = draft.elements.map {
                                             if (it.id == el.id) it.copy(cornerRadius = v.toInt()) else it
@@ -340,15 +282,15 @@ fun HomeEditorScreen(vm: MainViewModel) {
                             )
                         }
                     }
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(20.dp))
                 }
                 EditorSheet.Size -> {
                     val el = selected
-                    if (el == null) {
-                        Text("Сначала выберите элемент", color = GlassTextMuted, modifier = Modifier.padding(16.dp))
-                    } else {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Размер: ${elementTitle(el.type)}", color = GlassText)
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (el == null) {
+                            Text("Выберите элемент", color = GlassTextMuted)
+                        } else {
+                            Text("Размер: ${titleOf(el.type)}", color = GlassText)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 HomeSizeMode.entries.forEach { sm ->
                                     FilterChip(
@@ -364,7 +306,7 @@ fun HomeEditorScreen(vm: MainViewModel) {
                             }
                         }
                     }
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(20.dp))
                 }
                 else -> {}
             }
@@ -373,74 +315,20 @@ fun HomeEditorScreen(vm: MainViewModel) {
 }
 
 @Composable
-private fun EditorTool(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
+private fun ToolBtn(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 4.dp)
+            .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
         Icon(icon, null, tint = GlassPrimary, modifier = Modifier.size(22.dp))
         Text(label, style = MaterialTheme.typography.labelSmall, color = GlassTextMuted)
     }
 }
 
-@Composable
-private fun EditorPreviewBlock(el: HomeElementConfig, vm: MainViewModel) {
-    val pad = when (el.sizeMode) {
-        HomeSizeMode.COMPACT -> 8.dp
-        HomeSizeMode.LARGE -> 16.dp
-        else -> 12.dp
-    }
-    val shape = RoundedCornerShape(el.cornerRadius.dp)
-    val mod = Modifier
-        .fillMaxWidth()
-        .then(
-            if (el.backgroundEnabled)
-                Modifier
-                    .background(GlassSurfaceHigh.copy(alpha = 0.5f), shape)
-                    .then(if (el.borderEnabled) Modifier.border(1.dp, GlassBorder, shape) else Modifier)
-            else Modifier
-        )
-        .padding(pad)
-
-    Column(mod) {
-        when (el.type) {
-            HomeElementType.STATUS -> Text(
-                when (vm.connState) {
-                    com.vpegs.ms.data.ConnState.CONNECTED -> "Подключено"
-                    com.vpegs.ms.data.ConnState.CONNECTING -> "Подключение…"
-                    else -> "Отключено"
-                },
-                color = GlassAccent,
-                style = MaterialTheme.typography.titleMedium
-            )
-            HomeElementType.POWER -> Text("●  Кнопка VPN", color = GlassPrimary, style = MaterialTheme.typography.titleLarge)
-            HomeElementType.ACTIONS -> Text("Пинг · Обновить · Лучший", color = GlassText)
-            HomeElementType.SERVER -> {
-                val s = vm.selectedServer
-                Text(
-                    if (s != null) "${s.flag} ${s.name}" else "Сервер",
-                    color = GlassText,
-                    style = MaterialTheme.typography.titleMedium
-                )
-            }
-            HomeElementType.IP -> Text("IP  ${vm.publicIp ?: "—"}", color = GlassText)
-            HomeElementType.DURATION -> Text("Время  ${vm.fmtDuration(vm.sessionDurationSec())}", color = GlassText)
-            HomeElementType.STATS_UP -> Text("↑  ${vm.fmtBytes(vm.stats.uploadBytes)}", color = GlassText)
-            HomeElementType.STATS_DOWN -> Text("↓  ${vm.fmtBytes(vm.stats.downloadBytes)}", color = GlassText)
-            HomeElementType.SPEED_UP -> Text("Скор. ↑  ${vm.stats.speedUp}", color = GlassText)
-            HomeElementType.SPEED_DOWN -> Text("Скор. ↓  ${vm.stats.speedDown}", color = GlassText)
-            HomeElementType.SUB_TRAFFIC -> Text("Трафик подписки", color = GlassTextMuted)
-            HomeElementType.PING -> Text("Пинг", color = GlassText)
-            HomeElementType.UPDATE_BANNER -> Text("Баннер обновления", color = GlassTextMuted)
-            HomeElementType.BEST_HINT -> Text("Подсказка", color = GlassTextMuted)
-        }
-    }
-}
-
-private fun elementTitle(t: HomeElementType): String = when (t) {
+private fun titleOf(t: HomeElementType): String = when (t) {
     HomeElementType.STATUS -> "Статус VPN"
     HomeElementType.POWER -> "Кнопка подключения"
     HomeElementType.SERVER -> "Карточка сервера"
