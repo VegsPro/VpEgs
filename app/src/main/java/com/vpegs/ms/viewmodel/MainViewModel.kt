@@ -130,6 +130,9 @@ class MainViewModel : ViewModel() {
 
     var appProxyList by mutableStateOf<List<AppProxyItem>>(emptyList())
     var domainBypassList by mutableStateOf<List<String>>(emptyList())
+    /** UI status for domain-bypass apply (idle / applying / applied N / error) */
+    var domainApplyStatus by mutableStateOf("")
+    private var domainReconnectJob: kotlinx.coroutines.Job? = null
     var hapticsEnabled by mutableStateOf(true)
     var serverDetailTarget by mutableStateOf<com.vpegs.ms.data.ServerNode?>(null)
     var subSettingsTarget by mutableStateOf<com.vpegs.ms.data.Subscription?>(null)
@@ -388,7 +391,13 @@ class MainViewModel : ViewModel() {
         val ctx = appContext ?: return
         val server = selectedServer ?: return
         val cfg = configByServerId[server.id] ?: return
-        viewModelScope.launch {
+        // Debounce rapid domain edits into one reconnect
+        domainReconnectJob?.cancel()
+        domainReconnectJob = viewModelScope.launch {
+            if (reason.startsWith("domain")) {
+                domainApplyStatus = "Применение обхода…"
+                kotlinx.coroutines.delay(450) // coalesce bursts
+            }
             com.vpegs.ms.core.DebugLog.i("softReconnect: $reason")
             try {
                 ctx.startService(Intent(ctx, VpEgsVpnService::class.java).apply {
@@ -407,8 +416,18 @@ class MainViewModel : ViewModel() {
                     putExtra(VpEgsVpnService.EXTRA_CONFIG_JSON, cfg)
                 })
                 connState = ConnState.CONNECTING
+                if (reason.startsWith("domain")) {
+                    domainApplyStatus = "Обход применён · ${domainBypassList.size}"
+                    kotlinx.coroutines.delay(2000)
+                    domainApplyStatus = ""
+                }
             } catch (e: Exception) {
                 com.vpegs.ms.core.DebugLog.e("softReconnect", e)
+                if (reason.startsWith("domain")) {
+                    domainApplyStatus = "Ошибка применения"
+                    kotlinx.coroutines.delay(2500)
+                    domainApplyStatus = ""
+                }
             }
         }
     }
@@ -1955,11 +1974,15 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
         val d = com.vpegs.ms.core.TunConfigAdapter.normalizeDomain(raw)
         if (d.isBlank()) return false
         if (d in domainBypassList) return true
+        if (domainBypassList.size >= com.vpegs.ms.core.TunConfigAdapter.MAX_BYPASS_DOMAINS) {
+            lastError = "Лимит ${com.vpegs.ms.core.TunConfigAdapter.MAX_BYPASS_DOMAINS} доменов"
+            return false
+        }
         domainBypassList = domainBypassList + d
         appContext?.let { Prefs.saveDomainBypass(it, domainBypassList) }
-        if (connState == ConnState.CONNECTED) {
-            // soft hint — full effect after reconnect
-            lastError = "Домен $d · переподключите VPN"
+        com.vpegs.ms.core.DebugLog.i("domain + $d total=${domainBypassList.size}")
+        if (connState == ConnState.CONNECTED || connState == ConnState.NO_INTERNET) {
+            softReconnectVpn("domain-add")
         }
         return true
     }
@@ -1967,8 +1990,9 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
     fun removeDomainBypass(domain: String) {
         domainBypassList = domainBypassList.filter { it != domain }
         appContext?.let { Prefs.saveDomainBypass(it, domainBypassList) }
-        if (connState == ConnState.CONNECTED) {
-            lastError = "Домен убран · переподключите VPN"
+        com.vpegs.ms.core.DebugLog.i("domain - $domain total=${domainBypassList.size}")
+        if (connState == ConnState.CONNECTED || connState == ConnState.NO_INTERNET) {
+            softReconnectVpn("domain-remove")
         }
     }
 

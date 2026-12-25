@@ -509,13 +509,19 @@ private fun CompactExpandCard(
 @Composable
 private fun DomainBypassContent(vm: MainViewModel) {
     var input by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
+    val list = vm.domainBypassList
+    val filtered = remember(list, query) {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) list else list.filter { it.contains(q) }
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(
             value = input,
             onValueChange = { input = it },
             modifier = Modifier.weight(1f),
             singleLine = true,
-            placeholder = { Text("example.com", color = GlassTextMuted) },
+            placeholder = { Text("example.com или *.cdn.com", color = GlassTextMuted) },
             shape = RoundedCornerShape(10.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = GlassPrimary,
@@ -533,19 +539,72 @@ private fun DomainBypassContent(vm: MainViewModel) {
             colors = ButtonDefaults.buttonColors(containerColor = GlassPrimary)
         ) { Text("+") }
     }
-    if (vm.domainBypassList.isNotEmpty()) {
+    if (list.isNotEmpty()) {
         Spacer(Modifier.height(6.dp))
-        vm.domainBypassList.forEach { domain ->
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Outlined.Public, null, tint = GlassPrimary, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(domain, color = GlassText, modifier = Modifier.weight(1f), maxLines = 1)
-                Text("WEB", style = MaterialTheme.typography.labelSmall, color = GlassTextMuted)
-                IconButton(onClick = { vm.removeDomainBypass(domain) }, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Outlined.Delete, null, tint = GlassTextMuted, modifier = Modifier.size(18.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                "${list.size} домен(ов)" +
+                    if (query.isNotBlank()) " · найдено ${filtered.size}" else "",
+                style = MaterialTheme.typography.labelMedium,
+                color = GlassTextMuted
+            )
+            if (vm.domainApplyStatus.isNotBlank()) {
+                Text(
+                    vm.domainApplyStatus,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = GlassPrimary
+                )
+            }
+        }
+        if (list.size > 8) {
+            Spacer(Modifier.height(4.dp))
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                placeholder = { Text("Поиск…", color = GlassTextMuted) },
+                shape = RoundedCornerShape(10.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = GlassPrimary,
+                    unfocusedBorderColor = GlassBorder,
+                    focusedTextColor = GlassText,
+                    unfocusedTextColor = GlassText,
+                    cursorColor = GlassPrimary
+                )
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 320.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
+        ) {
+            items(filtered, key = { it }) { domain ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Outlined.Public, null, tint = GlassPrimary, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        domain,
+                        color = GlassText,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text("WEB", style = MaterialTheme.typography.labelSmall, color = GlassTextMuted)
+                    IconButton(onClick = { vm.removeDomainBypass(domain) }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Outlined.Delete, null, tint = GlassTextMuted, modifier = Modifier.size(18.dp))
+                    }
                 }
             }
         }

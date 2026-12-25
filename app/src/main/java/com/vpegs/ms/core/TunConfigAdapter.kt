@@ -2,18 +2,27 @@ package com.vpegs.ms.core
 
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.InetAddress
+import java.net.IDN
 
 /**
  * SOCKS-only config for Xray. TUN is handled by hev-socks5-tunnel.
- * Ad-block: small domain list only (large lists freeze UI / break Xray routing).
- * Domain bypass: SNI sniffing + resolved IPs → direct.
+ * Domain bypass relies on TLS/HTTP/QUIC sniffing (SNI/Host) → direct.
+ * We intentionally do NOT resolve bypass domains to IPs (CDN shared IPs would leak).
  */
 object TunConfigAdapter {
 
-    /** Hard cap — more domains = huge JSON, ANR, Xray parse fail. */
+    /** Ad domains injected into routing — keep modest for mobile JSON size. */
     private const val MAX_AD_DOMAINS = 400
-    private const val MAX_BYPASS_DOMAINS = 40
+
+    /**
+     * Soft cap for bypass domains in one config.
+     * Xray handles thousands of domain rules; we chunk them into rule batches.
+     * Above this, extras are kept in prefs/UI but skipped with a log (never silent in UI).
+     */
+    const val MAX_BYPASS_DOMAINS = 2000
+    private const val BYPASS_CHUNK = 250
+
+    data class AdaptResult(val json: String, val bypassApplied: Int, val bypassSkipped: Int)
 
     fun adapt(
         rawJson: String,
@@ -22,20 +31,29 @@ object TunConfigAdapter {
         adDomains: List<String> = emptyList(),
         adWhitelist: List<String> = emptyList(),
         localProxyLan: Boolean = false
-    ): String {
+    ): String = adaptDetailed(
+        rawJson, bypassDomains, blockAds, adDomains, adWhitelist, localProxyLan
+    ).json
+
+    fun adaptDetailed(
+        rawJson: String,
+        bypassDomains: List<String> = emptyList(),
+        blockAds: Boolean = false,
+        adDomains: List<String> = emptyList(),
+        adWhitelist: List<String> = emptyList(),
+        localProxyLan: Boolean = false
+    ): AdaptResult {
         val root = try {
             JSONObject(rawJson)
         } catch (_: Exception) {
-            return rawJson
+            return AdaptResult(rawJson, 0, 0)
         }
 
         val srcOutbounds = root.optJSONArray("outbounds") ?: JSONArray()
-        if (srcOutbounds.length() == 0) return rawJson
+        if (srcOutbounds.length() == 0) return AdaptResult(rawJson, 0, 0)
 
         val supported = setOf("vless", "vmess", "trojan", "shadowsocks")
         val cleaned = JSONArray()
-        // Exactly ONE outbound with tag "proxy" — duplicates crash core
-        // ("existing tag found: proxy")
         var proxyOutbound: JSONObject? = null
         for (i in 0 until srcOutbounds.length()) {
             val o = srcOutbounds.optJSONObject(i) ?: continue
@@ -49,12 +67,11 @@ object TunConfigAdapter {
             }
         }
         if (proxyOutbound == null) {
-            val o = srcOutbounds.optJSONObject(0) ?: return rawJson
+            val o = srcOutbounds.optJSONObject(0) ?: return AdaptResult(rawJson, 0, 0)
             proxyOutbound = XrayConfigBuilder.sanitizeOutbound(JSONObject(o.toString()))
             proxyOutbound!!.put("tag", "proxy")
         }
         cleaned.put(proxyOutbound)
-
         cleaned.put(
             JSONObject().put("tag", "direct").put("protocol", "freedom")
                 .put("settings", JSONObject().put("domainStrategy", "UseIP"))
@@ -64,14 +81,21 @@ object TunConfigAdapter {
                 .put("settings", JSONObject())
         )
 
-        val domains = bypassDomains.map { normalizeDomain(it) }
-            .filter { it.isNotBlank() }.distinct().take(MAX_BYPASS_DOMAINS)
-        // Skip DNS resolve here — InetAddress can block 5–30s and freeze connect
-        val resolvedIps = emptyList<String>()
-        val whitelist = adWhitelist.map { normalizeDomain(it) }
-            .filter { it.isNotBlank() }.distinct().take(50)
+        // Normalize + dedupe, preserve order
+        val allBypass = LinkedHashSet<String>()
+        for (raw in bypassDomains) {
+            val n = normalizeDomain(raw)
+            if (n.isNotBlank()) allBypass.add(n)
+        }
+        val skipped = (allBypass.size - MAX_BYPASS_DOMAINS).coerceAtLeast(0)
+        val domains = allBypass.toList().take(MAX_BYPASS_DOMAINS)
 
-        // Always include BUILTIN first; then remote/extra — cap total
+        val whitelist = LinkedHashSet<String>()
+        for (raw in adWhitelist) {
+            val n = normalizeDomain(raw)
+            if (n.isNotBlank()) whitelist.add(n)
+        }
+
         val adsBase = LinkedHashSet<String>()
         if (blockAds) {
             AdBlockEngine.BUILTIN.forEach { adsBase.add(it) }
@@ -85,15 +109,17 @@ object TunConfigAdapter {
         val out = JSONObject()
         out.put("log", JSONObject().put("loglevel", "warning"))
 
+        // DNS: for large bypass lists avoid bloating dns.servers — sniffing covers SNI
         val dnsServers = JSONArray()
-        if (domains.isNotEmpty()) {
+        if (domains.isNotEmpty() && domains.size <= 80) {
             dnsServers.put(
                 JSONObject()
                     .put("address", "localhost")
                     .put("domains", JSONArray().apply {
                         domains.forEach {
-                            put("domain:$it")
-                            put("full:$it")
+                            val base = it.removePrefix("*.")
+                            put("domain:$base")
+                            put("full:$base")
                         }
                     })
             )
@@ -130,6 +156,7 @@ object TunConfigAdapter {
         out.put("outbounds", cleaned)
 
         val rules = JSONArray()
+        // 1) Private / LAN → direct
         rules.put(
             JSONObject()
                 .put("type", "field")
@@ -145,31 +172,25 @@ object TunConfigAdapter {
                 )
         )
 
+        // 2) User domain bypass → direct (chunked)
         if (domains.isNotEmpty()) {
-            val domainArr = JSONArray()
-            for (d in domains) {
-                domainArr.put("domain:$d")
-                domainArr.put("full:$d")
-                domainArr.put("full:www.$d")
+            for (chunk in domains.chunked(BYPASS_CHUNK)) {
+                val domainArr = JSONArray()
+                for (d in chunk) {
+                    for (entry in toXrayDomainMatchers(d)) {
+                        domainArr.put(entry)
+                    }
+                }
+                rules.put(
+                    JSONObject()
+                        .put("type", "field")
+                        .put("domain", domainArr)
+                        .put("outboundTag", "direct")
+                )
             }
-            rules.put(
-                JSONObject()
-                    .put("type", "field")
-                    .put("domain", domainArr)
-                    .put("outboundTag", "direct")
-            )
-        }
-        if (resolvedIps.isNotEmpty()) {
-            val ipArr = JSONArray()
-            resolvedIps.forEach { ipArr.put(it) }
-            rules.put(
-                JSONObject()
-                    .put("type", "field")
-                    .put("ip", ipArr)
-                    .put("outboundTag", "direct")
-            )
         }
 
+        // 3) Ad whitelist → proxy (before ad block)
         if (blockAds && whitelist.isNotEmpty()) {
             val arr = JSONArray()
             whitelist.forEach {
@@ -184,18 +205,21 @@ object TunConfigAdapter {
             )
         }
 
-        // Lightweight ad block only — no geosite (missing tags break routing), no huge lists
+        // 4) Ad block → blackhole
         if (blockAds && ads.isNotEmpty()) {
-            val arr = JSONArray()
-            ads.forEach { arr.put("domain:$it") }
-            rules.put(
-                JSONObject()
-                    .put("type", "field")
-                    .put("domain", arr)
-                    .put("outboundTag", "block")
-            )
+            for (chunk in ads.chunked(200)) {
+                val arr = JSONArray()
+                chunk.forEach { arr.put("domain:$it") }
+                rules.put(
+                    JSONObject()
+                        .put("type", "field")
+                        .put("domain", arr)
+                        .put("outboundTag", "block")
+                )
+            }
         }
 
+        // 5) Default → proxy
         rules.put(
             JSONObject()
                 .put("type", "field")
@@ -210,33 +234,85 @@ object TunConfigAdapter {
                 .put("rules", rules)
         )
 
-        return out.toString()
+        if (skipped > 0) {
+            DebugLog.w("bypass: applied=${domains.size} skipped=$skipped (max=$MAX_BYPASS_DOMAINS)")
+        } else if (domains.isNotEmpty()) {
+            DebugLog.i("bypass: applied=${domains.size}")
+        }
+
+        return AdaptResult(out.toString(), domains.size, skipped)
     }
 
+    /**
+     * Convert a stored domain entry into Xray domain matchers.
+     * - example.com → domain:example.com (includes subdomains)
+     * - *.example.com → domain:example.com
+     * - full: kept exact via full:
+     */
+    fun toXrayDomainMatchers(entry: String): List<String> {
+        val e = entry.trim().lowercase()
+        if (e.isEmpty()) return emptyList()
+        if (e.startsWith("*.")) {
+            val base = e.removePrefix("*.")
+            return if (base.isNotBlank()) listOf("domain:$base") else emptyList()
+        }
+        // domain: matches domain + subdomains in Xray
+        return listOf("domain:$e", "full:$e")
+    }
+
+    /**
+     * Normalize user input to a storage form.
+     * Accepts: example.com, www., https://…/path, :port, *.example.com, IDN.
+     * Rejects: empty, spaces mid-label, pure IPs (optional), garbage.
+     */
     fun normalizeDomain(input: String): String {
-        var s = input.trim().lowercase()
+        var s = input.trim()
         if (s.isEmpty()) return ""
-        s = s.removePrefix("https://").removePrefix("http://")
+        // URL → host
+        s = s.removePrefix("https://").removePrefix("http://").removePrefix("HTTPS://").removePrefix("HTTP://")
         s = s.substringBefore('/').substringBefore('?').substringBefore('#')
         if ('@' in s) s = s.substringAfter('@')
+        // strip port (but keep IPv6 intact — we don't support raw IPv6 bypass here)
         if (s.count { it == ':' } == 1) s = s.substringBefore(':')
         s = s.trim().trim('.')
-        if (s.startsWith("www.")) s = s.removePrefix("www.")
-        if (s.length < 3 || '.' !in s) return ""
-        if (s.any { it.isWhitespace() }) return ""
-        return s
+        if (s.isEmpty()) return ""
+
+        val wildcard = s.startsWith("*.")
+        val core = if (wildcard) s.removePrefix("*.") else s
+        if (core.isEmpty()) return ""
+
+        // IDN → punycode
+        val ascii = try {
+            IDN.toASCII(core).lowercase()
+        } catch (_: Exception) {
+            core.lowercase()
+        }
+
+        if (!isValidDomainLabel(ascii)) return ""
+
+        // Keep www as typed if user wants exact host — but storage without forced strip
+        // For consistency strip trailing trailing dots already done
+        return if (wildcard) "*.$ascii" else ascii
     }
 
-    private fun resolveDomainIps(domains: List<String>): List<String> {
-        val out = LinkedHashSet<String>()
-        for (d in domains) {
-            try {
-                InetAddress.getAllByName(d).forEach { addr ->
-                    val host = addr.hostAddress ?: return@forEach
-                    if (':' !in host) out.add(host)
-                }
-            } catch (_: Exception) {}
+    private fun isValidDomainLabel(d: String): Boolean {
+        if (d.length < 3 || d.length > 253) return false
+        if ('.' !in d) return false
+        if (d.startsWith(".") || d.endsWith(".") || d.contains("..")) return false
+        if (d.any { it.isWhitespace() }) return false
+        // labels
+        val labels = d.split('.')
+        if (labels.size < 2) return false
+        for (lab in labels) {
+            if (lab.isEmpty() || lab.length > 63) return false
+            if (!lab.first().isLetterOrDigit() || !lab.last().isLetterOrDigit()) {
+                // allow punycode xn--
+                if (!lab.startsWith("xn--")) return false
+            }
+            if (lab.any { !it.isLetterOrDigit() && it != '-' }) return false
         }
-        return out.toList()
+        // reject pure numeric TLD-less
+        if (d.all { it.isDigit() || it == '.' }) return false
+        return true
     }
 }

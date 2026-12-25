@@ -200,7 +200,8 @@ object Prefs {
             .apply()
     }
     fun saveDomainBypass(ctx: Context, domains: List<String>) {
-        val cleaned = domains.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct()
+        val cleaned = domains.map { com.vpegs.ms.core.TunConfigAdapter.normalizeDomain(it) }
+            .filter { it.isNotEmpty() }.distinct()
         val joined = cleaned.joinToString("\n")
         sp(ctx).edit()
             .putString("domain_bypass", joined)
