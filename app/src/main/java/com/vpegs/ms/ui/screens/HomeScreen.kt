@@ -392,7 +392,7 @@ private fun BestSettingsDialog(vm: MainViewModel) {
                                 checked = sub.id in selected,
                                 onCheckedChange = { selected = if (it) selected + sub.id else selected - sub.id }
                             )
-                            Text(sub.name, color = GlassText, Modifier.weight(1f))
+                            Text(sub.name, color = GlassText, modifier = Modifier.weight(1f))
                         }
                     }
                 }
