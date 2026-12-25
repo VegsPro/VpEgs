@@ -1,57 +1,52 @@
 package com.vpegs.ms.ui.screens
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
 
 import android.app.Activity
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.DashboardCustomize
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.vpegs.ms.core.Haptics
 import com.vpegs.ms.data.ConnState
-import com.vpegs.ms.data.HomeElementConfig
-import com.vpegs.ms.data.HomeElementType
-import com.vpegs.ms.data.HomeSizeMode
-import com.vpegs.ms.ui.components.GlassCard
-import com.vpegs.ms.ui.components.GlassPowerButton
+import com.vpegs.ms.ui.components.*
+import com.vpegs.ms.ui.components.AnimatedBytes
+import com.vpegs.ms.ui.components.AnimatedSpeed
+import com.vpegs.ms.ui.components.AnimatedText
+import com.vpegs.ms.ui.components.rememberSmoothProgress
+import com.vpegs.ms.core.Haptics
+import androidx.compose.ui.platform.LocalView
 import com.vpegs.ms.ui.components.GlassProgressBar
-import com.vpegs.ms.ui.components.LatencyText
 import com.vpegs.ms.ui.theme.*
 import com.vpegs.ms.viewmodel.MainViewModel
 
 @Composable
 fun HomeScreen(vm: MainViewModel) {
-    if (vm.homeEditorOpen) {
-        HomeEditorScreen(vm)
-        return
-    }
     val ctx = LocalContext.current
     val activity = ctx as? Activity
-    val view = LocalView.current
     val connected = vm.connState == ConnState.CONNECTED || vm.connState == ConnState.NO_INTERNET
     val connecting = vm.connState == ConnState.CONNECTING || vm.connState == ConnState.DISCONNECTING
     val server = vm.selectedServer
     val sub = server?.let { s -> vm.subscriptions.find { it.id == s.subscriptionId } }
 
     LaunchedEffect(vm.connState) {
+        // Auto IP on connect / disconnect
         kotlinx.coroutines.delay(400)
         vm.refreshPublicIp()
     }
+    // Sync ON/OFF with real system VPN every second
     LaunchedEffect(Unit) {
         while (true) {
             kotlinx.coroutines.delay(1000)
@@ -59,9 +54,7 @@ fun HomeScreen(vm: MainViewModel) {
         }
     }
 
-    val elements = remember(vm.homeLayout) { vm.homeLayout.sortedVisible() }
-
-    Column(
+Column(
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
@@ -69,289 +62,294 @@ fun HomeScreen(vm: MainViewModel) {
             .padding(top = 8.dp, bottom = 120.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(onClick = { vm.openHomeEditor() }) {
-                Icon(Icons.Outlined.DashboardCustomize, null, tint = GlassPrimary, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Настроить", color = GlassPrimary)
-            }
-        }
 
-        elements.forEach { el ->
-            key(el.id) {
-                HomeElementSlot(
-                    el = el,
-                    vm = vm,
-                    connected = connected,
-                    connecting = connecting,
-                    activity = activity,
-                    view = view,
-                    subName = sub?.name,
-                    subTraffic = sub?.let {
-                        formatSubTraffic(it.downloadBytes, it.uploadBytes, it.totalBytes)
-                    }
-                )
-                Spacer(Modifier.height(10.dp))
-            }
-        }
-    }
-
-    if (vm.showBestSettings) {
-        BestSettingsDialog(vm)
-    }
-}
-
-@Composable
-private fun HomeElementSlot(
-    el: HomeElementConfig,
-    vm: MainViewModel,
-    connected: Boolean,
-    connecting: Boolean,
-    activity: Activity?,
-    view: android.view.View,
-    subName: String?,
-    subTraffic: String?
-) {
-    val pad = when (el.sizeMode) {
-        HomeSizeMode.COMPACT -> 8.dp
-        HomeSizeMode.LARGE -> 18.dp
-        else -> 14.dp
-    }
-    val content: @Composable () -> Unit = {
-        when (el.type) {
-            HomeElementType.UPDATE_BANNER -> {
-                if (vm.showUpdateBanner) UpdateBannerBlock(vm, activity)
-            }
-            HomeElementType.STATUS -> {
-                val err = vm.lastError?.takeIf { msg ->
-                    val m = msg.lowercase()
-                    "туннель есть" !in m && "нет интернета через" !in m &&
-                        "недоступен" !in m && "переподключен" !in m && "реклама:" !in m
-                }
-                if (!err.isNullOrBlank()) {
-                    Text(err, color = GlassDanger, style = MaterialTheme.typography.labelMedium)
-                    Spacer(Modifier.height(6.dp))
-                }
-                Text(
-                    when (vm.connState) {
-                        ConnState.CONNECTED -> "Подключено"
-                        ConnState.NO_INTERNET -> "Подключено · слабый отклик"
-                        ConnState.CONNECTING -> "Подключение…"
-                        ConnState.DISCONNECTING -> "Отключение…"
-                        else -> "Отключено"
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (connected) GlassAccent else GlassTextMuted
-                )
-            }
-            HomeElementType.POWER -> {
-                GlassPowerButton(connected, connecting) {
-                    Haptics.perform(view, if (connected) Haptics.Kind.MEDIUM else Haptics.Kind.SUCCESS)
-                    activity?.let { vm.prepareAndToggle(it) }
-                }
-            }
-            HomeElementType.ACTIONS -> {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ActionChip("Пинг", loading = vm.isPinging) { vm.pingCurrent() }
-                    ActionChip("Обновить", loading = false) { vm.refreshCurrentServer() }
-                    ActionChip("Лучший", loading = vm.isScanningBest, accent = true) {
-                        if (vm.isScanningBest) return@ActionChip
-                        vm.selectBestServer(activity)
-                    }
-                }
-            }
-            HomeElementType.SERVER -> {
-                val s = vm.selectedServer
-                if (s != null) {
-                    Column(Modifier.fillMaxWidth()) {
-                        if (el.showTitle) {
-                            Text("Сервер", style = MaterialTheme.typography.labelMedium, color = GlassTextMuted)
-                        }
+        if (vm.showUpdateBanner) {
+            GlassCard(Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            "${s.flag} ${s.name}",
+                            "Доступна новая версия",
                             style = MaterialTheme.typography.titleMedium,
-                            color = GlassText,
-                            fontWeight = FontWeight.SemiBold
+                            color = GlassText
                         )
                         Text(
-                            "${s.protocol.name} · ${s.address}:${s.port}",
-                            style = MaterialTheme.typography.labelSmall,
+                            if (vm.updateDownloading)
+                                "Скачивание… ${(vm.updateProgress * 100).toInt()}%"
+                            else if (vm.updateDownloaded)
+                                "Установка займёт ~5 секунд · v${vm.updateVersionName.ifBlank { vm.updateVersionCode.toString() }}"
+                            else
+                                "Появилась версия на GitHub",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = GlassTextMuted
+                        )
+                        if (vm.updateDownloading) {
+                            Spacer(Modifier.height(8.dp))
+                            GlassProgressBar(vm.updateProgress)
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ActionChip(
+                                label = "Обновить",
+                                loading = vm.updateDownloading || !vm.updateDownloaded,
+                                accent = true,
+                                onClick = {
+                                    if (vm.updateDownloaded) {
+                                        activity?.let { vm.installUpdate(it) }
+                                    }
+                                }
+                            )
+                        }
+                    }
+                    IconButton(onClick = { vm.dismissUpdateBanner(ctx) }) {
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "Закрыть",
+                            tint = GlassTextMuted
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+
+        val err = vm.lastError?.takeIf { msg ->
+            val m = msg.lowercase()
+            // Hide soft probe / adblock reconnect noise — status line is enough
+            "туннель есть" !in m &&
+                "нет интернета через" !in m &&
+                "недоступен" !in m &&
+                "переподключен" !in m &&
+                "реклама:" !in m
+        }
+        if (!err.isNullOrBlank()) {
+            Text(err, color = GlassDanger, style = MaterialTheme.typography.labelMedium)
+            Spacer(Modifier.height(8.dp))
+        }
+        Text(
+            when (vm.connState) {
+                ConnState.CONNECTED -> "Подключено"
+                ConnState.NO_INTERNET -> "Подключено · слабый отклик"
+                ConnState.CONNECTING -> "Подключение…"
+                ConnState.DISCONNECTING -> "Отключение…"
+                else -> "Отключено"
+            },
+            style = MaterialTheme.typography.titleMedium,
+            color = if (connected) GlassAccent else GlassTextMuted
+        )
+
+        Spacer(Modifier.height(16.dp))
+        val view = LocalView.current
+        GlassPowerButton(connected, connecting) {
+            Haptics.perform(view, if (connected) Haptics.Kind.MEDIUM else Haptics.Kind.SUCCESS)
+            activity?.let { vm.prepareAndToggle(it) }
+        }
+        Spacer(Modifier.height(20.dp))
+
+        // Server card
+        if (server != null) {
+            GlassCard(Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(server.flag, style = MaterialTheme.typography.headlineMedium)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(server.name, style = MaterialTheme.typography.titleMedium, color = GlassText)
+                        Spacer(Modifier.height(4.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            ProtocolBadge(server.protocol)
+                            val mult = com.vpegs.ms.core.SubMeta.trafficMultiplier(server.name)
+                            if (mult != null) {
+                                Spacer(Modifier.width(6.dp))
+                                com.vpegs.ms.ui.components.TrafficBadge(mult)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            LatencyText(server.latencyMs ?: vm.lastPingMs)
+                        }
+                    }
+                    if (connected) Icon(Icons.Outlined.Speed, null, tint = GlassAccent)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+
+        // Subscription traffic bar
+        if (sub != null && sub.totalBytes > 0) {
+            GlassCard(Modifier.fillMaxWidth()) {
+                val used = sub.uploadBytes + sub.downloadBytes
+                val progress = (used.toFloat() / sub.totalBytes).coerceIn(0f, 1f)
+                Text(sub.name, style = MaterialTheme.typography.labelMedium, color = GlassTextMuted)
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(
+                        formatHomeTraffic(used) + " / " + formatHomeTraffic(sub.totalBytes),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = GlassText
+                    )
+                    if (sub.expireAt > 0) {
+                        Text(
+                            com.vpegs.ms.core.SubMeta.formatRemaining(sub.expireAt),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = GlassAccent
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                val smoothP = rememberSmoothProgress(progress)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(GlassBorder)
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth(smoothP.value)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(if (smoothP.value > 0.9f) GlassDanger else GlassPrimary)
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+
+        // Public IP (fetched via SOCKS when VPN on)
+        GlassCard(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Текущий IP", style = MaterialTheme.typography.labelMedium, color = GlassTextMuted)
+                    AnimatedText(
+                        text = when {
+                            vm.ipLoading -> "определение…"
+                            !vm.publicIp.isNullOrBlank() -> vm.publicIp!!
+                            else -> "н/д"
+                        },
+                        color = GlassText,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    if (!vm.ipLoading && !vm.publicIpCountry.isNullOrBlank()) {
+                        Text(
+                            "${vm.publicIpFlag} ${vm.publicIpCountry}".trim(),
+                            style = MaterialTheme.typography.labelMedium,
                             color = GlassTextMuted
                         )
                     }
-                } else {
-                    Text("Сервер не выбран", color = GlassTextMuted)
+                }
+                TextButton(onClick = { vm.refreshPublicIp() }) {
+                    Text("Обновить", color = GlassPrimary)
                 }
             }
-            HomeElementType.PING -> {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (el.showTitle) Text("Пинг  ", color = GlassTextMuted)
-                    LatencyText(vm.selectedServer?.latencyMs ?: vm.lastPingMs)
+        }
+
+        Spacer(Modifier.height(16.dp))
+
+        // Buttons row — separate from IP card
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            ActionChip(label = "Пинг", loading = vm.isPinging, onClick = { vm.pingCurrent() })
+            ActionChip(label = "Обновить", loading = false, onClick = { vm.refreshCurrentServer() })
+            ActionChip(
+                "Лучший",
+                vm.isScanningBest,
+                accent = true,
+                onClick = { vm.selectBestServer(activity) },
+                onLongClick = { vm.showBestSettings = true }
+            )
+            ActionChip(
+                label = "🏳️ БС",
+                loading = vm.whitelistChecking,
+                onClick = { vm.checkRussianWhitelist() }
+            )
+        }
+        if (vm.whitelistStatus != null || vm.whitelistChecking) {
+            Spacer(Modifier.height(10.dp))
+            GlassCard(Modifier.fillMaxWidth()) {
+                val title = when (vm.whitelistStatus) {
+                    "active" -> "Белые списки: похоже включены"
+                    "inactive" -> "Белые списки: не обнаружены"
+                    "no_network" -> "Нет сети для проверки"
+                    "error" -> "Ошибка проверки"
+                    else -> "Проверка белых списков…"
+                }
+                val color = when (vm.whitelistStatus) {
+                    "active" -> GlassWarning
+                    "inactive" -> GlassAccent
+                    "no_network", "error" -> GlassDanger
+                    else -> GlassTextMuted
+                }
+                Text(title, style = MaterialTheme.typography.titleSmall, color = color)
+                if (vm.whitelistDetail.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(vm.whitelistDetail, style = MaterialTheme.typography.labelMedium, color = GlassTextMuted)
                 }
             }
-            HomeElementType.IP -> {
-                Column {
-                    if (el.showTitle) Text("IP", style = MaterialTheme.typography.labelMedium, color = GlassTextMuted)
-                    Text(
-                        (vm.publicIp ?: "—"),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = GlassText
-                    )
-                    if ((vm.publicIpCountry ?: "").isNotBlank()) {
-                        Text((vm.publicIpCountry ?: ""), style = MaterialTheme.typography.labelSmall, color = GlassTextMuted)
-                    }
+        }
+
+        if (vm.showBestSettings) {
+            BestSettingsDialog(vm)
+        }
+
+        androidx.compose.animation.AnimatedVisibility(
+            visible = vm.workProgress > 0f || vm.workStatus.isNotBlank(),
+            enter = androidx.compose.animation.expandVertically(
+                animationSpec = androidx.compose.animation.core.tween(280)
+            ) + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)),
+            exit = androidx.compose.animation.shrinkVertically(
+                animationSpec = androidx.compose.animation.core.tween(220)
+            ) + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180))
+        ) {
+            Column {
+                Spacer(Modifier.height(12.dp))
+                GlassCard(Modifier.fillMaxWidth()) {
+                    GlassProgressBar(vm.workProgress, label = vm.workStatus.ifBlank { null })
                 }
             }
-            HomeElementType.SUB_TRAFFIC -> {
-                if (!subTraffic.isNullOrBlank()) {
-                    Column {
-                        if (el.showTitle) {
-                            Text(subName ?: "Подписка", style = MaterialTheme.typography.labelMedium, color = GlassTextMuted)
-                        }
-                        Text(subTraffic, color = GlassText)
-                    }
+        }
+
+        Spacer(Modifier.height(18.dp))
+
+        androidx.compose.animation.AnimatedVisibility(
+            visible = connected,
+            enter = androidx.compose.animation.expandVertically(tween(280)) + fadeIn(tween(220)),
+            exit = androidx.compose.animation.shrinkVertically(tween(200)) + fadeOut(tween(160))
+        ) {
+            Column {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StatPill("↑", vm.fmtBytes(vm.stats.uploadBytes), Modifier.weight(1f))
+                    StatPill("↓", vm.fmtBytes(vm.stats.downloadBytes), Modifier.weight(1f))
                 }
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StatPill("Скор. ↑", vm.stats.speedUp, Modifier.weight(1f))
+                    StatPill("Скор. ↓", vm.stats.speedDown, Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(10.dp))
+                StatPill("Время", vm.fmtDuration(vm.stats.durationSec), Modifier.fillMaxWidth())
             }
-            HomeElementType.STATS_UP -> {
-                StatPill("↑", vm.fmtBytes(vm.stats.uploadBytes), Modifier.fillMaxWidth(), el.showTitle)
-            }
-            HomeElementType.STATS_DOWN -> {
-                StatPill("↓", vm.fmtBytes(vm.stats.downloadBytes), Modifier.fillMaxWidth(), el.showTitle)
-            }
-            HomeElementType.SPEED_UP -> {
-                StatPill("Скор. ↑", vm.stats.speedUp, Modifier.fillMaxWidth(), el.showTitle)
-            }
-            HomeElementType.SPEED_DOWN -> {
-                StatPill("Скор. ↓", vm.stats.speedDown, Modifier.fillMaxWidth(), el.showTitle)
-            }
-            HomeElementType.DURATION -> {
-                StatPill(
-                    "Время",
-                    vm.fmtDuration(vm.sessionDurationSec()),
-                    Modifier.fillMaxWidth(),
-                    el.showTitle
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = !connected && !connecting,
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(140))
+        ) {
+            GlassCard(Modifier.fillMaxWidth()) {
+                Text(
+                    "Нажмите кнопку для подключения\n«Лучший» выберет сервер с минимальным пингом",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = GlassTextMuted
                 )
             }
-            HomeElementType.BEST_HINT -> {
-                AnimatedVisibility(
-                    visible = !connected && !connecting,
-                    enter = fadeIn(tween(220)),
-                    exit = fadeOut(tween(140))
-                ) {
-                    Text(
-                        "Нажмите кнопку для подключения\n«Лучший» выберет сервер с минимальным пингом",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = GlassTextMuted
-                    )
-                }
-            }
-        }
-    }
-
-    // Skip empty optional blocks
-    if (el.type == HomeElementType.UPDATE_BANNER && !vm.showUpdateBanner) return
-    if (el.type == HomeElementType.SUB_TRAFFIC && subTraffic.isNullOrBlank()) return
-    if (el.type == HomeElementType.BEST_HINT && (connected || connecting)) return
-
-    if (el.backgroundEnabled || el.borderEnabled) {
-        GlassCard(Modifier.fillMaxWidth()) {
-            Box(Modifier.padding(pad), contentAlignment = Alignment.Center) { content() }
-        }
-    } else {
-        Box(Modifier.fillMaxWidth().padding(vertical = 2.dp), contentAlignment = Alignment.Center) {
-            content()
         }
     }
 }
 
-@Composable
-private fun UpdateBannerBlock(vm: MainViewModel, activity: Activity?) {
-    val ctx = LocalContext.current
-    Row(verticalAlignment = Alignment.Top) {
-        Column(Modifier.weight(1f)) {
-            Text("Доступна новая версия", style = MaterialTheme.typography.titleMedium, color = GlassText)
-            Text(
-                when {
-                    vm.updateDownloading -> "Скачивание… ${(vm.updateProgress * 100).toInt()}%"
-                    vm.updateDownloaded -> "Установка · v${vm.updateVersionName.ifBlank { vm.updateVersionCode.toString() }}"
-                    else -> "Появилась версия на GitHub"
-                },
-                style = MaterialTheme.typography.labelMedium,
-                color = GlassTextMuted
-            )
-            if (vm.updateDownloading) {
-                Spacer(Modifier.height(8.dp))
-                GlassProgressBar(vm.updateProgress)
-            }
-            Spacer(Modifier.height(10.dp))
-            ActionChip(
-                label = "Обновить",
-                loading = vm.updateDownloading || !vm.updateDownloaded,
-                accent = true,
-                onClick = { if (vm.updateDownloaded) activity?.let { vm.installUpdate(it) } }
-            )
-        }
-        IconButton(onClick = { vm.dismissUpdateBanner(ctx) }) {
-            Icon(Icons.Outlined.Close, "Закрыть", tint = GlassTextMuted)
-        }
-    }
-}
-
-@Composable
-private fun StatPill(label: String, value: String, modifier: Modifier = Modifier, showTitle: Boolean = true) {
-    Row(
-        modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (showTitle) Text(label, color = GlassTextMuted, style = MaterialTheme.typography.labelMedium)
-        Text(value, color = GlassText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
-    }
-}
-
-@Composable
-private fun ActionChip(
-    label: String,
-    loading: Boolean = false,
-    accent: Boolean = false,
-    onClick: () -> Unit
-) {
-    val bg = if (accent) GlassPrimary.copy(alpha = 0.25f) else GlassSurfaceHigh.copy(alpha = 0.5f)
-    Surface(
-        onClick = onClick,
-        shape = MaterialTheme.shapes.medium,
-        color = bg,
-        modifier = Modifier.height(40.dp)
-    ) {
-        Row(
-            Modifier.padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (loading) {
-                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = GlassPrimary)
-                Spacer(Modifier.width(6.dp))
-            } else if (label == "Пинг") {
-                Icon(Icons.Outlined.Speed, null, tint = GlassAccent, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-            }
-            Text(label, color = if (accent) GlassPrimary else GlassText)
-        }
-    }
-}
-
-private fun formatSubTraffic(down: Long, up: Long, total: Long): String {
-    if (total <= 0 && down <= 0 && up <= 0) return ""
-    fun fmt(b: Long): String = when {
-        b >= 1_099_511_627_776 -> "%.1f TB".format(b / 1_099_511_627_776.0)
-        b >= 1_073_741_824 -> "%.1f GB".format(b / 1_073_741_824.0)
-        b >= 1_048_576 -> "%.0f MB".format(b / 1_048_576.0)
-        else -> "$b B"
-    }
-    return if (total > 0) "${fmt(down + up)} / ${fmt(total)}" else fmt(down + up)
+private fun formatHomeTraffic(b: Long): String = when {
+    b >= 1_099_511_627_776 -> "%.1f TB".format(b / 1_099_511_627_776.0)
+    b >= 1_073_741_824 -> "%.1f GB".format(b / 1_073_741_824.0)
+    b >= 1_048_576 -> "%.0f MB".format(b / 1_048_576.0)
+    else -> "$b B"
 }
 
 @Composable
@@ -367,7 +365,11 @@ private fun BestSettingsDialog(vm: MainViewModel) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Использовать сервера в РФ", color = GlassText)
-                        Text("Выкл — не брать серверы с признаками RU", style = MaterialTheme.typography.labelSmall, color = GlassTextMuted)
+                        Text(
+                            "Выкл — не брать серверы с признаками RU",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = GlassTextMuted
+                        )
                     }
                     Switch(checked = allowRu, onCheckedChange = { allowRu = it })
                 }
@@ -375,7 +377,11 @@ private fun BestSettingsDialog(vm: MainViewModel) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Сервера всех подписок", color = GlassText)
-                        Text("Выкл — только отмеченные ниже", style = MaterialTheme.typography.labelSmall, color = GlassTextMuted)
+                        Text(
+                            "Выкл — только отмеченные ниже",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = GlassTextMuted
+                        )
                     }
                     Switch(checked = allSubs, onCheckedChange = { allSubs = it })
                 }
@@ -383,14 +389,19 @@ private fun BestSettingsDialog(vm: MainViewModel) {
                     Text("Подписки", style = MaterialTheme.typography.labelMedium, color = GlassTextMuted)
                     vm.subscriptions.forEach { sub ->
                         Row(
-                            Modifier.fillMaxWidth().clickable {
-                                selected = if (sub.id in selected) selected - sub.id else selected + sub.id
-                            }.padding(vertical = 6.dp),
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    selected = if (sub.id in selected) selected - sub.id else selected + sub.id
+                                }
+                                .padding(vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Checkbox(
                                 checked = sub.id in selected,
-                                onCheckedChange = { selected = if (it) selected + sub.id else selected - sub.id }
+                                onCheckedChange = {
+                                    selected = if (it) selected + sub.id else selected - sub.id
+                                }
                             )
                             Text(sub.name, color = GlassText, modifier = Modifier.weight(1f))
                         }
@@ -399,7 +410,9 @@ private fun BestSettingsDialog(vm: MainViewModel) {
             }
         },
         confirmButton = {
-            TextButton(onClick = { vm.saveBestSettings(allowRu, allSubs, selected) }) { Text("Сохранить") }
+            TextButton(onClick = { vm.saveBestSettings(allowRu, allSubs, selected) }) {
+                Text("Сохранить")
+            }
         },
         dismissButton = {
             TextButton(onClick = { vm.showBestSettings = false }) { Text("Отмена") }
