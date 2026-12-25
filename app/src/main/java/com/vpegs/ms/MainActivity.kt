@@ -213,14 +213,13 @@ fun VpEgsApp(vm: MainViewModel) {
                 // Single active tab composition — state is in ViewModel (scroll/search/expanded)
                 // Crossfade avoids composing 5 heavy screens at once (was the lag source)
                 androidx.compose.animation.Crossfade(
-                    targetState = if (vm.homeEditorOpen) "home_editor" else route,
+                    targetState = route,
                     animationSpec = tween(220),
                     label = "tabs",
                     modifier = Modifier.fillMaxSize()
                 ) { r ->
                     key(r) {
                         when (r) {
-                            "home_editor" -> HomeEditorScreen(vm)
                             Screen.Home.route -> HomeScreen(vm)
                             Screen.Servers.route -> ServersScreen(vm)
                             Screen.Subs.route -> SubscriptionsScreen(vm)
@@ -232,19 +231,17 @@ fun VpEgsApp(vm: MainViewModel) {
                 }
             }
 
-            if (!vm.homeEditorOpen) {
-                GlassBottomBar(
-                    items = items,
-                    currentRoute = route,
-                    glassOn = glassOn,
-                    hazeState = hazeState,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    onSelect = { s -> route = s.route }
-                )
-            }
+            GlassBottomBar(
+                items = items,
+                currentRoute = route,
+                glassOn = glassOn,
+                hazeState = hazeState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                onSelect = { s -> route = s.route }
+            )
 
             AnimatedVisibility(
                 visible = vm.showHwidPrompt,

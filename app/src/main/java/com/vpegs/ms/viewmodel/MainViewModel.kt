@@ -16,7 +16,6 @@ import androidx.lifecycle.viewModelScope
 import com.vpegs.ms.BuildConfig
 import com.vpegs.ms.core.AppUpdater
 import com.vpegs.ms.core.BuiltInConfigSources
-import com.vpegs.ms.data.HomeLayoutConfig
 import com.vpegs.ms.data.*
 import com.vpegs.ms.vpn.VpEgsVpnService
 import com.vpegs.ms.ui.tile.VpEgsTileService
@@ -74,9 +73,6 @@ class MainViewModel : ViewModel() {
     var stats by mutableStateOf(ConnectionStats())
     private var statsJob: Job? = null
     private var statsSessionGen: Int = -1
-    var homeLayout by mutableStateOf(HomeLayoutConfig())
-    var homeEditorOpen by mutableStateOf(false)
-    var homeEditorDraft by mutableStateOf<HomeLayoutConfig?>(null)
     var isScanningBest by mutableStateOf(false)
         private set
     var bestScanStatus by mutableStateOf("")
@@ -285,7 +281,6 @@ class MainViewModel : ViewModel() {
             }
 
             domainBypassList = Prefs.ensureDefaultDomains(ctx)
-            homeLayout = HomeLayoutConfig.fromJson(Prefs.loadHomeLayout(ctx))
             hapticsEnabled = Prefs.loadHapticsEnabled(ctx)
             autoConnectBest = Prefs.loadAutoConnectBest(ctx)
             notifEnabled = Prefs.loadNotifEnabled(ctx)
@@ -613,39 +608,6 @@ class MainViewModel : ViewModel() {
         statsSessionGen = -1
     }
 
-    fun openHomeEditor() {
-        homeEditorDraft = homeLayout.copy(elements = homeLayout.elements.map { it.copy() })
-        homeEditorOpen = true
-    }
-
-    fun cancelHomeEditor() {
-        homeEditorOpen = false
-        homeEditorDraft = null
-    }
-
-    fun saveHomeEditor() {
-        val draft = homeEditorDraft ?: return
-        homeLayout = draft
-        appContext?.let { Prefs.saveHomeLayout(it, HomeLayoutConfig.toJson(draft)) }
-        homeEditorOpen = false
-        homeEditorDraft = null
-    }
-
-    fun resetHomeLayout() {
-        val def = HomeLayoutConfig()
-        homeLayout = def
-        homeEditorDraft = def
-        appContext?.let { Prefs.saveHomeLayout(it, HomeLayoutConfig.toJson(def)) }
-    }
-
-    fun applyHomePreset(id: String) {
-        val p = HomeLayoutConfig.preset(id)
-        homeEditorDraft = p
-    }
-
-    fun updateHomeDraft(transform: (HomeLayoutConfig) -> HomeLayoutConfig) {
-        homeEditorDraft = transform(homeEditorDraft ?: homeLayout)
-    }
 
     fun sessionDurationSec(): Long {
         val e = VpEgsVpnService.connectedSinceElapsed

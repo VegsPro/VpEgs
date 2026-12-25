@@ -232,12 +232,6 @@ fun SettingsScreen(vm: MainViewModel) {
         }
 
         SettingsFolder(ctx, "ui", "Интерфейс", Icons.Outlined.Palette) {
-            SettingsNavRow(
-                icon = Icons.Outlined.DashboardCustomize,
-                title = "Настройка главного экрана",
-                subtitle = "Расположение, размер и внешний вид элементов"
-            ) { vm.openHomeEditor() }
-
             Text("Тема", style = MaterialTheme.typography.bodyLarge, color = GlassText)
             Spacer(Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -454,27 +448,4 @@ private fun SettingsRowSwitch(title: String, checked: Boolean, onChange: (Boolea
 }
 
 
-@Composable
-private fun SettingsNavRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(icon, null, tint = GlassPrimary, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, color = GlassText, style = MaterialTheme.typography.bodyLarge)
-            Text(subtitle, color = GlassTextMuted, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        Icon(Icons.Outlined.ChevronRight, null, tint = GlassTextMuted)
-    }
-}
+

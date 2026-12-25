@@ -464,10 +464,5 @@ object Prefs {
         sp(ctx).getBoolean("set_exp_$key", default)
 
 
-    fun saveHomeLayout(ctx: Context, json: String) {
-        sp(ctx).edit().putString("home_layout_v1", json).apply()
-    }
-    fun loadHomeLayout(ctx: Context): String =
-        sp(ctx).getString("home_layout_v1", "") ?: ""
 
 }
