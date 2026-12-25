@@ -85,6 +85,15 @@ class MainViewModel : ViewModel() {
     var refreshingSubIds by mutableStateOf<Set<String>>(emptySet())
     var autoConnectBest by mutableStateOf(true)
     var openAppIconPicker by mutableStateOf(false)
+    var labsTurbo by mutableStateOf(false)
+    var labsSmart by mutableStateOf(false)
+    var labsDiag by mutableStateOf(false)
+    var labsPrism by mutableStateOf(false)
+    var labsAdaptive by mutableStateOf(false)
+    var labsDiagRunning by mutableStateOf(false)
+    var labsDiagStatus by mutableStateOf("")
+    var labsDiagDetail by mutableStateOf("")
+
     var appIconId by mutableStateOf("blue_cyan")
     var notifEnabled by mutableStateOf(true)
     var notifShowServer by mutableStateOf(true)
@@ -284,6 +293,13 @@ class MainViewModel : ViewModel() {
 
             domainBypassList = Prefs.ensureDefaultDomains(ctx)
             appIconId = Prefs.loadAppIconId(ctx)
+            labsTurbo = Prefs.mstrLabsTurbo(ctx)
+            labsSmart = Prefs.mstrLabsSmart(ctx)
+            labsDiag = Prefs.mstrLabsDiag(ctx)
+            labsPrism = Prefs.mstrLabsPrism(ctx)
+            labsAdaptive = Prefs.mstrLabsAdaptive(ctx)
+            if (labsAdaptive) com.vpegs.ms.labs.AdaptiveOptimizer.start()
+
             try { com.vpegs.ms.core.AppIconManager.syncOnLaunch(ctx) } catch (_: Exception) {}
             hapticsEnabled = Prefs.loadHapticsEnabled(ctx)
             autoConnectBest = Prefs.loadAutoConnectBest(ctx)
@@ -595,6 +611,12 @@ class MainViewModel : ViewModel() {
                     VpEgsVpnService.lastSpeedUp = su
                     VpEgsVpnService.lastSpeedDown = sd
                     VpEgsVpnService.sessionDurationSec = sec
+                    if (labsTurbo) {
+                        com.vpegs.ms.labs.TurboEngine.onSample(lastPingMs ?: -1, su, sd)
+                    }
+                    if (labsAdaptive) {
+                        com.vpegs.ms.labs.AdaptiveOptimizer.onLatency(lastPingMs ?: -1)
+                    }
                 }
             } finally {
                 if (statsSessionGen == gen) {
@@ -617,6 +639,59 @@ class MainViewModel : ViewModel() {
         val e = VpEgsVpnService.connectedSinceElapsed
         if (e <= 0L || !VpEgsVpnService.isConnected) return stats.durationSec
         return ((SystemClock.elapsedRealtime() - e) / 1000L).coerceAtLeast(0L)
+    }
+
+
+    fun setLabsTurbo(v: Boolean) {
+        labsTurbo = v
+        appContext?.let { com.vpegs.ms.labs.MstrLabsPrefs.setTurbo(it, v) }
+        if (!v) com.vpegs.ms.labs.TurboEngine.lastNote = "Выкл"
+    }
+    fun setLabsSmart(v: Boolean) {
+        labsSmart = v
+        appContext?.let { com.vpegs.ms.labs.MstrLabsPrefs.setSmartSelect(it, v) }
+    }
+    fun setLabsDiag(v: Boolean) {
+        labsDiag = v
+        appContext?.let { com.vpegs.ms.labs.MstrLabsPrefs.setDiagnostics(it, v) }
+        if (!v) { labsDiagStatus = ""; labsDiagDetail = "" }
+    }
+    fun setLabsPrism(v: Boolean) {
+        labsPrism = v
+        appContext?.let { com.vpegs.ms.labs.MstrLabsPrefs.setPrism(it, v) }
+        if (!v) com.vpegs.ms.labs.PrismDownloadEngine.cancel()
+    }
+    fun setLabsAdaptive(v: Boolean) {
+        labsAdaptive = v
+        appContext?.let { com.vpegs.ms.labs.MstrLabsPrefs.setAdaptive(it, v) }
+    }
+    fun disableAllLabs() {
+        appContext?.let { com.vpegs.ms.labs.MstrLabsPrefs.disableAll(it) }
+        labsTurbo = false; labsSmart = false; labsDiag = false; labsPrism = false; labsAdaptive = false
+        labsDiagStatus = ""; labsDiagDetail = ""
+    }
+    fun runLabsDiagnostics() {
+        if (labsDiagRunning) return
+        labsDiagRunning = true
+        labsDiagStatus = "Проверка…"
+        viewModelScope.launch {
+            try {
+                val r = com.vpegs.ms.labs.AdvancedNetworkDiagnostics.run(appContext ?: return@launch)
+                labsDiagStatus = if (r.internetViaVpn) "Интернет через VPN OK" else "Проблемы с цепочкой"
+                labsDiagDetail = buildString {
+                    appendLine("TUN: ${if (r.tunActive) "да" else "нет"}")
+                    appendLine("SOCKS 10808: ${if (r.socksLocal) "OK ${r.socksMs}ms" else "нет"}")
+                    appendLine("Удалённый TCP: ${if (r.remoteTcp) "OK ${r.remoteMs}ms" else "нет"}")
+                    appendLine("DNS: ${if (r.dnsOk) "OK ${r.dnsMs}ms" else "нет"}")
+                    append("Интернет via VPN: ${if (r.internetViaVpn) "OK ${r.internetMs}ms" else "нет"}")
+                }
+            } catch (e: Exception) {
+                labsDiagStatus = "Ошибка"
+                labsDiagDetail = e.message ?: ""
+            } finally {
+                labsDiagRunning = false
+            }
+        }
     }
 
     /** TCP connect latency; null = unreachable */
@@ -919,9 +994,17 @@ class MainViewModel : ViewModel() {
                 servers = servers.map { s ->
                     s.copy(latencyMs = reachable[s.id] ?: s.latencyMs)
                 }
-                val best = servers
-                    .filter { it.latencyMs != null && it.latencyMs!! >= 0 }
-                    .minByOrNull { it.latencyMs!! }
+                val candidates = servers.filter { it.latencyMs != null && it.latencyMs!! >= 0 }
+                val best = if (labsSmart && candidates.isNotEmpty()) {
+                    // Multi-metric: lower score wins (latency + soft jitter placeholder from single sample)
+                    candidates.minByOrNull { s ->
+                        com.vpegs.ms.labs.SmartServerSelector.score(
+                            listOf(s.latencyMs ?: -1, s.latencyMs ?: -1)
+                        ).score
+                    }
+                } else {
+                    candidates.minByOrNull { it.latencyMs!! }
+                }
 
                 bestScanStatus = "4/4 Применение…"
                 workStatus = bestScanStatus

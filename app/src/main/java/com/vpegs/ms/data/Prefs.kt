@@ -472,4 +472,26 @@ object Prefs {
     fun loadAppIconId(ctx: Context): String =
         sp(ctx).getString("app_icon_id", "blue_cyan") ?: "blue_cyan"
 
+
+    // ——— MstrLabs (all default false) ———
+    fun mstrLabsTurbo(ctx: Context) = sp(ctx).getBoolean("mstrlabs_turbo", false)
+    fun setMstrLabsTurbo(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("mstrlabs_turbo", v).apply()
+    fun mstrLabsSmart(ctx: Context) = sp(ctx).getBoolean("mstrlabs_smart", false)
+    fun setMstrLabsSmart(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("mstrlabs_smart", v).apply()
+    fun mstrLabsDiag(ctx: Context) = sp(ctx).getBoolean("mstrlabs_diag", false)
+    fun setMstrLabsDiag(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("mstrlabs_diag", v).apply()
+    fun mstrLabsPrism(ctx: Context) = sp(ctx).getBoolean("mstrlabs_prism", false)
+    fun setMstrLabsPrism(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("mstrlabs_prism", v).apply()
+    fun mstrLabsAdaptive(ctx: Context) = sp(ctx).getBoolean("mstrlabs_adaptive", false)
+    fun setMstrLabsAdaptive(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("mstrlabs_adaptive", v).apply()
+    fun mstrLabsDisableAll(ctx: Context) {
+        sp(ctx).edit()
+            .putBoolean("mstrlabs_turbo", false)
+            .putBoolean("mstrlabs_smart", false)
+            .putBoolean("mstrlabs_diag", false)
+            .putBoolean("mstrlabs_prism", false)
+            .putBoolean("mstrlabs_adaptive", false)
+            .apply()
+    }
+
 }

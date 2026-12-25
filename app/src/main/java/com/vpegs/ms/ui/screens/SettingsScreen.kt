@@ -290,6 +290,94 @@ fun SettingsScreen(vm: MainViewModel) {
             }
         }
 
+
+        SettingsFolder(ctx, "mstrlabs", "MstrLabs", Icons.Outlined.Science, defaultExpanded = false) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(GlassDanger.copy(alpha = 0.12f))
+                    .border(1.dp, GlassDanger.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                    .padding(12.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Icon(Icons.Outlined.WarningAmber, null, tint = GlassDanger, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    "Экспериментальная лаборатория. Функции в стадии тестирования: возможны сбои, лишняя нагрузка и несовместимость с некоторыми серверами. Используйте на свой страх и риск. Каждую функцию можно отключить.",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = GlassText
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Text("Экспериментальные технологии", style = MaterialTheme.typography.labelMedium, color = GlassTextMuted)
+            Spacer(Modifier.height(6.dp))
+
+            LabsToggle(
+                title = "VIX Turbo Engine",
+                subtitle = "Анализ задержки и скорости текущего VPN (без смены ядра)",
+                checked = vm.labsTurbo,
+                status = if (vm.labsTurbo) com.vpegs.ms.labs.TurboEngine.lastNote else "Выкл",
+                onChange = { vm.setLabsTurbo(it) }
+            )
+            LabsToggle(
+                title = "Smart Server Selection",
+                subtitle = "«Лучший» учитывает пинг, джиттер и потери, не только min RTT",
+                checked = vm.labsSmart,
+                status = if (vm.labsSmart) "Активна для кнопки Лучший" else "Выкл",
+                onChange = { vm.setLabsSmart(it) }
+            )
+            LabsToggle(
+                title = "Advanced Network Diagnostics",
+                subtitle = "Проверка TUN / SOCKS / DNS / интернет через VPN",
+                checked = vm.labsDiag,
+                status = vm.labsDiagStatus.ifBlank { if (vm.labsDiag) "Готова" else "Выкл" },
+                onChange = { vm.setLabsDiag(it) },
+                extra = {
+                    if (vm.labsDiag) {
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick = { vm.runLabsDiagnostics() },
+                            enabled = !vm.labsDiagRunning,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (vm.labsDiagRunning) {
+                                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            Text(if (vm.labsDiagRunning) "Проверка…" else "Запустить диагностику")
+                        }
+                        if (vm.labsDiagDetail.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(vm.labsDiagDetail, style = MaterialTheme.typography.labelSmall, color = GlassTextMuted)
+                        }
+                    }
+                }
+            )
+            LabsToggle(
+                title = "Prism Download Engine",
+                subtitle = "Параллельная загрузка файлов (HTTP Range). Не ускоряет чужой трафик",
+                checked = vm.labsPrism,
+                status = if (vm.labsPrism) "Доступен API загрузки" else "Выкл",
+                onChange = { vm.setLabsPrism(it) }
+            )
+            LabsToggle(
+                title = "Adaptive Connection Optimizer",
+                subtitle = "Мониторинг качества; советы без автосмены сервера",
+                checked = vm.labsAdaptive,
+                status = if (vm.labsAdaptive) com.vpegs.ms.labs.AdaptiveOptimizer.lastAdvice else "Выкл",
+                onChange = { vm.setLabsAdaptive(it) }
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = { vm.disableAllLabs() },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = GlassDanger)
+            ) {
+                Text("Отключить все экспериментальные функции")
+            }
+        }
+
         SettingsFolder(ctx, "extra", "Дополнительно", Icons.Outlined.Extension) {
             Text("Импорт и шифрование", style = MaterialTheme.typography.titleSmall, color = GlassText)
             Text(
@@ -466,5 +554,36 @@ private fun SettingsRowClick(title: String, subtitle: String, onClick: () -> Uni
     ) {
         Text(title, color = GlassText, style = MaterialTheme.typography.bodyLarge)
         Text(subtitle, color = GlassTextMuted, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+
+@Composable
+private fun LabsToggle(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    status: String,
+    onChange: (Boolean) -> Unit,
+    extra: @Composable (() -> Unit)? = null
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(GlassSurfaceHigh.copy(alpha = 0.35f))
+            .padding(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, color = GlassText, style = MaterialTheme.typography.bodyLarge)
+                Text(subtitle, color = GlassTextMuted, style = MaterialTheme.typography.labelSmall)
+            }
+            Switch(checked = checked, onCheckedChange = onChange)
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(status, style = MaterialTheme.typography.labelSmall, color = if (checked) GlassAccent else GlassTextMuted)
+        extra?.invoke()
     }
 }
