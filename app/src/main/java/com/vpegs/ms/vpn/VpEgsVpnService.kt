@@ -499,7 +499,7 @@ class VpEgsVpnService : VpnService() {
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setSmallIcon(com.vpegs.ms.core.AppIconManager.notificationIconRes(this))
             .setContentIntent(pi)
             .setOngoing(Companion.isConnected)
             .setOnlyAlertOnce(true)

@@ -465,4 +465,11 @@ object Prefs {
 
 
 
+
+    fun saveAppIconId(ctx: Context, id: String) {
+        sp(ctx).edit().putString("app_icon_id", id).apply()
+    }
+    fun loadAppIconId(ctx: Context): String =
+        sp(ctx).getString("app_icon_id", "blue_cyan") ?: "blue_cyan"
+
 }

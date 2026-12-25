@@ -68,7 +68,7 @@ class VpnControlService : Service() {
         val action = intent?.action
         DebugLog.i("control onStartCommand action=$action")
         when (action) {
-            ACTION_REFRESH, null -> postStatus()
+            ACTION_REFRESH, "REFRESH_ICON", null -> postStatus()
             ACTION_STOP -> handleStop()
             ACTION_START -> handleStart()
             ACTION_BEST -> handleBest()
@@ -484,7 +484,7 @@ class VpnControlService : Service() {
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setSmallIcon(R.drawable.ic_tile_v)
+            .setSmallIcon(com.vpegs.ms.core.AppIconManager.notificationIconRes(this))
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -576,6 +576,16 @@ class VpnControlService : Service() {
     }
 
     companion object {
+        /** Rebuild ongoing control notification with current app icon. */
+        fun refreshNotificationIcon(ctx: Context) {
+            try {
+                val i = Intent(ctx, VpnControlService::class.java).apply {
+                    action = ACTION_REFRESH
+                }
+                ctx.startService(i)
+            } catch (_: Exception) {}
+        }
+
         const val CHANNEL = "vpegs_control"
         const val GROUP_KEY = "vpegs_vpn_group"
         /** Management notification — must differ from VPN tunnel notification. */

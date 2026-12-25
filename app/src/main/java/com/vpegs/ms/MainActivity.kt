@@ -224,7 +224,13 @@ fun VpEgsApp(vm: MainViewModel) {
                             Screen.Servers.route -> ServersScreen(vm)
                             Screen.Subs.route -> SubscriptionsScreen(vm)
                             Screen.Apps.route -> AppsScreen(vm)
-                            Screen.Settings.route -> SettingsScreen(vm)
+                            Screen.Settings.route -> {
+                                if (vm.openAppIconPicker) {
+                                    AppIconScreen(vm) { vm.openAppIconPicker = false }
+                                } else {
+                                    SettingsScreen(vm)
+                                }
+                            }
                             else -> HomeScreen(vm)
                         }
                     }

@@ -84,6 +84,8 @@ class MainViewModel : ViewModel() {
     var workStatus by mutableStateOf("")
     var refreshingSubIds by mutableStateOf<Set<String>>(emptySet())
     var autoConnectBest by mutableStateOf(true)
+    var openAppIconPicker by mutableStateOf(false)
+    var appIconId by mutableStateOf("blue_cyan")
     var notifEnabled by mutableStateOf(true)
     var notifShowServer by mutableStateOf(true)
     var notifShowPing by mutableStateOf(true)
@@ -281,6 +283,8 @@ class MainViewModel : ViewModel() {
             }
 
             domainBypassList = Prefs.ensureDefaultDomains(ctx)
+            appIconId = Prefs.loadAppIconId(ctx)
+            try { com.vpegs.ms.core.AppIconManager.syncOnLaunch(ctx) } catch (_: Exception) {}
             hapticsEnabled = Prefs.loadHapticsEnabled(ctx)
             autoConnectBest = Prefs.loadAutoConnectBest(ctx)
             notifEnabled = Prefs.loadNotifEnabled(ctx)

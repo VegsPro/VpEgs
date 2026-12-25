@@ -232,6 +232,10 @@ fun SettingsScreen(vm: MainViewModel) {
         }
 
         SettingsFolder(ctx, "ui", "Интерфейс", Icons.Outlined.Palette) {
+            SettingsRowClick(
+                title = "Иконка приложения",
+                subtitle = "Сменить значок на рабочем столе"
+            ) { vm.openAppIconPicker = true }
             Text("Тема", style = MaterialTheme.typography.bodyLarge, color = GlassText)
             Spacer(Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -449,3 +453,18 @@ private fun SettingsRowSwitch(title: String, checked: Boolean, onChange: (Boolea
 
 
 
+
+
+@Composable
+private fun SettingsRowClick(title: String, subtitle: String, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 4.dp)
+    ) {
+        Text(title, color = GlassText, style = MaterialTheme.typography.bodyLarge)
+        Text(subtitle, color = GlassTextMuted, style = MaterialTheme.typography.labelSmall)
+    }
+}
