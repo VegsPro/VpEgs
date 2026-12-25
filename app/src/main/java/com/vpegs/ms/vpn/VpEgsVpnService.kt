@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.net.VpnService
 import android.os.Build
+import android.os.SystemClock
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -302,6 +303,8 @@ class VpEgsVpnService : VpnService() {
         // Optimistic until probe completes — avoid false "no internet" flash
         trafficOk = true
         Companion.connectedSinceMs = System.currentTimeMillis()
+        Companion.connectedSinceElapsed = SystemClock.elapsedRealtime()
+        Companion.sessionGeneration += 1
         currentServerName = serverName
         currentConfigJson = configJson
         lastError = null
@@ -419,6 +422,7 @@ class VpEgsVpnService : VpnService() {
         tunInterface = null
         isConnected = false
         trafficOk = true
+        connectedSinceElapsed = 0L
         currentServerName = null
     }
 
@@ -546,6 +550,9 @@ class VpEgsVpnService : VpnService() {
         @Volatile var currentConfigJson: String? = null
         @Volatile var lastLivePingMs: Int? = null
         @Volatile var connectedSinceMs: Long = 0L
+        /** ElapsedRealtime at connect — primary duration source. */
+        @Volatile var connectedSinceElapsed: Long = 0L
+        @Volatile var sessionGeneration: Int = 0
         @Volatile var lastSpeedUp: String = "0 B/s"
         @Volatile var lastSpeedDown: String = "0 B/s"
         @Volatile var sessionDurationSec: Long = 0L

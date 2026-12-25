@@ -432,9 +432,9 @@ class VpnControlService : Service() {
             }
             if (connected && Prefs.loadNotifShowDuration(this@VpnControlService)) {
                 val sec = when {
+                    VpEgsVpnService.connectedSinceElapsed > 0L ->
+                        ((android.os.SystemClock.elapsedRealtime() - VpEgsVpnService.connectedSinceElapsed) / 1000L).coerceAtLeast(0L)
                     VpEgsVpnService.sessionDurationSec > 0 -> VpEgsVpnService.sessionDurationSec
-                    VpEgsVpnService.connectedSinceMs > 0 ->
-                        ((System.currentTimeMillis() - VpEgsVpnService.connectedSinceMs) / 1000L).coerceAtLeast(0)
                     else -> 0L
                 }
                 if (sec > 0) {

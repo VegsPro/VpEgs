@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.TrafficStats
+import android.os.SystemClock
 import android.net.VpnService
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,9 +16,12 @@ import androidx.lifecycle.viewModelScope
 import com.vpegs.ms.BuildConfig
 import com.vpegs.ms.core.AppUpdater
 import com.vpegs.ms.core.BuiltInConfigSources
+import com.vpegs.ms.data.HomeLayoutConfig
 import com.vpegs.ms.data.*
 import com.vpegs.ms.vpn.VpEgsVpnService
 import com.vpegs.ms.ui.tile.VpEgsTileService
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -68,6 +72,11 @@ class MainViewModel : ViewModel() {
     var selectedServer by mutableStateOf<ServerNode?>(null)
         private set
     var stats by mutableStateOf(ConnectionStats())
+    private var statsJob: Job? = null
+    private var statsSessionGen: Int = -1
+    var homeLayout by mutableStateOf(HomeLayoutConfig())
+    var homeEditorOpen by mutableStateOf(false)
+    var homeEditorDraft by mutableStateOf<HomeLayoutConfig?>(null)
         private set
     var isScanningBest by mutableStateOf(false)
         private set
@@ -277,6 +286,7 @@ class MainViewModel : ViewModel() {
             }
 
             domainBypassList = Prefs.ensureDefaultDomains(ctx)
+            homeLayout = HomeLayoutConfig.fromJson(Prefs.loadHomeLayout(ctx))
             hapticsEnabled = Prefs.loadHapticsEnabled(ctx)
             autoConnectBest = Prefs.loadAutoConnectBest(ctx)
             notifEnabled = Prefs.loadNotifEnabled(ctx)
@@ -529,47 +539,119 @@ class MainViewModel : ViewModel() {
             })
             delay(500)
             connState = ConnState.DISCONNECTED
+            stopStats()
             stats = ConnectionStats()
             VpEgsVpnService.lastSpeedUp = "0 B/s"
             VpEgsVpnService.lastSpeedDown = "0 B/s"
             VpEgsVpnService.sessionDurationSec = 0L
             VpEgsVpnService.connectedSinceMs = 0L
+            VpEgsVpnService.connectedSinceElapsed = 0L
             refreshPublicIp()
             appContext?.let { VpEgsTileService.requestUpdate(it) }
         }
     }
 
+    /**
+     * Single stats collector per VPN session.
+     * Duration from [VpEgsVpnService.connectedSinceElapsed] (elapsedRealtime).
+     * Traffic from device totals delta since session start (best-effort; includes non-VPN).
+     */
     private fun startStats() {
-        viewModelScope.launch {
+        val gen = VpEgsVpnService.sessionGeneration
+        if (statsJob?.isActive == true && statsSessionGen == gen) return
+        statsJob?.cancel()
+        statsSessionGen = gen
+        statsJob = viewModelScope.launch {
             val baseRx0 = TrafficStats.getTotalRxBytes()
             val baseTx0 = TrafficStats.getTotalTxBytes()
-            val baseRx: Long = if (baseRx0 < 0L) 0L else baseRx0
-            val baseTx: Long = if (baseTx0 < 0L) 0L else baseTx0
+            var baseRx = if (baseRx0 < 0L) 0L else baseRx0
+            var baseTx = if (baseTx0 < 0L) 0L else baseTx0
             var prevRx = baseRx
             var prevTx = baseTx
-            var sec = 0L
-            while (connState == ConnState.CONNECTED) {
-                delay(1000)
-                sec++
-                val rx0 = TrafficStats.getTotalRxBytes()
-                val tx0 = TrafficStats.getTotalTxBytes()
-                val rx: Long = if (rx0 < 0L) prevRx else rx0
-                val tx: Long = if (tx0 < 0L) prevTx else tx0
-                val dRx = (rx - prevRx).coerceAtLeast(0L)
-                val dTx = (tx - prevTx).coerceAtLeast(0L)
-                prevRx = rx
-                prevTx = tx
-                val totalDown = (rx - baseRx).coerceAtLeast(0L)
-                val totalUp = (tx - baseTx).coerceAtLeast(0L)
-                stats = ConnectionStats(totalUp, totalDown, sec, fmtSpeed(dTx), fmtSpeed(dRx))
-                VpEgsVpnService.lastSpeedUp = fmtSpeed(dTx)
-                VpEgsVpnService.lastSpeedDown = fmtSpeed(dRx)
-                VpEgsVpnService.sessionDurationSec = sec
+            var totalUp = 0L
+            var totalDown = 0L
+            try {
+                while (isActive) {
+                    val connected = VpEgsVpnService.isConnected
+                    if (!connected || VpEgsVpnService.sessionGeneration != gen) break
+                    delay(1000)
+                    if (VpEgsVpnService.sessionGeneration != gen) break
+                    val elapsed0 = VpEgsVpnService.connectedSinceElapsed
+                    val sec = if (elapsed0 > 0L) {
+                        ((SystemClock.elapsedRealtime() - elapsed0) / 1000L).coerceAtLeast(0L)
+                    } else 0L
+                    val rx0 = TrafficStats.getTotalRxBytes()
+                    val tx0 = TrafficStats.getTotalTxBytes()
+                    val rx = if (rx0 < 0L) prevRx else rx0
+                    val tx = if (tx0 < 0L) prevTx else tx0
+                    // Protect against counter reset
+                    val dRx = if (rx >= prevRx) (rx - prevRx) else 0L
+                    val dTx = if (tx >= prevTx) (tx - prevTx) else 0L
+                    if (rx >= prevRx) prevRx = rx else { baseRx = rx; prevRx = rx }
+                    if (tx >= prevTx) prevTx = tx else { baseTx = tx; prevTx = tx }
+                    totalDown = (totalDown + dRx).coerceAtLeast(0L)
+                    totalUp = (totalUp + dTx).coerceAtLeast(0L)
+                    val su = fmtSpeed(dTx)
+                    val sd = fmtSpeed(dRx)
+                    stats = ConnectionStats(totalUp, totalDown, sec, su, sd)
+                    VpEgsVpnService.lastSpeedUp = su
+                    VpEgsVpnService.lastSpeedDown = sd
+                    VpEgsVpnService.sessionDurationSec = sec
+                }
+            } finally {
+                if (statsSessionGen == gen) {
+                    VpEgsVpnService.lastSpeedUp = "0 B/s"
+                    VpEgsVpnService.lastSpeedDown = "0 B/s"
+                    // keep last duration until next connect clears
+                }
             }
-            VpEgsVpnService.lastSpeedUp = "0 B/s"
-            VpEgsVpnService.lastSpeedDown = "0 B/s"
-            VpEgsVpnService.sessionDurationSec = 0L
         }
+    }
+
+    private fun stopStats() {
+        statsJob?.cancel()
+        statsJob = null
+        statsSessionGen = -1
+    }
+
+    fun openHomeEditor() {
+        homeEditorDraft = homeLayout.copy(elements = homeLayout.elements.map { it.copy() })
+        homeEditorOpen = true
+    }
+
+    fun cancelHomeEditor() {
+        homeEditorOpen = false
+        homeEditorDraft = null
+    }
+
+    fun saveHomeEditor() {
+        val draft = homeEditorDraft ?: return
+        homeLayout = draft
+        appContext?.let { Prefs.saveHomeLayout(it, HomeLayoutConfig.toJson(draft)) }
+        homeEditorOpen = false
+        homeEditorDraft = null
+    }
+
+    fun resetHomeLayout() {
+        val def = HomeLayoutConfig()
+        homeLayout = def
+        homeEditorDraft = def
+        appContext?.let { Prefs.saveHomeLayout(it, HomeLayoutConfig.toJson(def)) }
+    }
+
+    fun applyHomePreset(id: String) {
+        val p = HomeLayoutConfig.preset(id)
+        homeEditorDraft = p
+    }
+
+    fun updateHomeDraft(transform: (HomeLayoutConfig) -> HomeLayoutConfig) {
+        homeEditorDraft = transform(homeEditorDraft ?: homeLayout)
+    }
+
+    fun sessionDurationSec(): Long {
+        val e = VpEgsVpnService.connectedSinceElapsed
+        if (e <= 0L || !VpEgsVpnService.isConnected) return stats.durationSec
+        return ((SystemClock.elapsedRealtime() - e) / 1000L).coerceAtLeast(0L)
     }
 
     /** TCP connect latency; null = unreachable */
