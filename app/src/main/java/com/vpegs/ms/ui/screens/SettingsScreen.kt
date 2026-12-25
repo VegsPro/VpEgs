@@ -318,21 +318,21 @@ fun SettingsScreen(vm: MainViewModel) {
                 subtitle = "Анализ задержки и скорости текущего VPN (без смены ядра)",
                 checked = vm.labsTurbo,
                 status = if (vm.labsTurbo) com.vpegs.ms.labs.TurboEngine.lastNote else "Выкл",
-                onChange = { vm.setLabsTurbo(it) }
+                onChange = { vm.updateLabsTurbo(it) }
             )
             LabsToggle(
                 title = "Smart Server Selection",
                 subtitle = "«Лучший» учитывает пинг, джиттер и потери, не только min RTT",
                 checked = vm.labsSmart,
                 status = if (vm.labsSmart) "Активна для кнопки Лучший" else "Выкл",
-                onChange = { vm.setLabsSmart(it) }
+                onChange = { vm.updateLabsSmart(it) }
             )
             LabsToggle(
                 title = "Advanced Network Diagnostics",
                 subtitle = "Проверка TUN / SOCKS / DNS / интернет через VPN",
                 checked = vm.labsDiag,
                 status = vm.labsDiagStatus.ifBlank { if (vm.labsDiag) "Готова" else "Выкл" },
-                onChange = { vm.setLabsDiag(it) },
+                onChange = { vm.updateLabsDiag(it) },
                 extra = {
                     if (vm.labsDiag) {
                         Spacer(Modifier.height(6.dp))
@@ -359,14 +359,14 @@ fun SettingsScreen(vm: MainViewModel) {
                 subtitle = "Параллельная загрузка файлов (HTTP Range). Не ускоряет чужой трафик",
                 checked = vm.labsPrism,
                 status = if (vm.labsPrism) "Доступен API загрузки" else "Выкл",
-                onChange = { vm.setLabsPrism(it) }
+                onChange = { vm.updateLabsPrism(it) }
             )
             LabsToggle(
                 title = "Adaptive Connection Optimizer",
                 subtitle = "Мониторинг качества; советы без автосмены сервера",
                 checked = vm.labsAdaptive,
                 status = if (vm.labsAdaptive) com.vpegs.ms.labs.AdaptiveOptimizer.lastAdvice else "Выкл",
-                onChange = { vm.setLabsAdaptive(it) }
+                onChange = { vm.updateLabsAdaptive(it) }
             )
             Spacer(Modifier.height(8.dp))
             OutlinedButton(

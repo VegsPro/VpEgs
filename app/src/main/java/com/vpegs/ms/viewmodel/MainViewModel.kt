@@ -642,26 +642,26 @@ class MainViewModel : ViewModel() {
     }
 
 
-    fun setLabsTurbo(v: Boolean) {
+    fun updateLabsTurbo(v: Boolean) {
         labsTurbo = v
         appContext?.let { com.vpegs.ms.labs.MstrLabsPrefs.setTurbo(it, v) }
         if (!v) com.vpegs.ms.labs.TurboEngine.lastNote = "Выкл"
     }
-    fun setLabsSmart(v: Boolean) {
+    fun updateLabsSmart(v: Boolean) {
         labsSmart = v
         appContext?.let { com.vpegs.ms.labs.MstrLabsPrefs.setSmartSelect(it, v) }
     }
-    fun setLabsDiag(v: Boolean) {
+    fun updateLabsDiag(v: Boolean) {
         labsDiag = v
         appContext?.let { com.vpegs.ms.labs.MstrLabsPrefs.setDiagnostics(it, v) }
         if (!v) { labsDiagStatus = ""; labsDiagDetail = "" }
     }
-    fun setLabsPrism(v: Boolean) {
+    fun updateLabsPrism(v: Boolean) {
         labsPrism = v
         appContext?.let { com.vpegs.ms.labs.MstrLabsPrefs.setPrism(it, v) }
         if (!v) com.vpegs.ms.labs.PrismDownloadEngine.cancel()
     }
-    fun setLabsAdaptive(v: Boolean) {
+    fun updateLabsAdaptive(v: Boolean) {
         labsAdaptive = v
         appContext?.let { com.vpegs.ms.labs.MstrLabsPrefs.setAdaptive(it, v) }
     }
