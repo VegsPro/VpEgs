@@ -332,9 +332,14 @@ Column(
                 ) {
                     StatsCell(
                         icon = { Icon(Icons.Outlined.ArrowUpward, null, tint = GlassAccent, modifier = Modifier.size(18.dp)) },
-                        value = vm.fmtBytes(vm.stats.uploadBytes),
                         modifier = Modifier.weight(1f)
-                    )
+                    ) {
+                        AnimatedBytes(
+                            bytes = vm.stats.uploadBytes,
+                            color = GlassText,
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                    }
                     Box(
                         Modifier
                             .width(1.dp)
@@ -343,9 +348,14 @@ Column(
                     )
                     StatsCell(
                         icon = { Icon(Icons.Outlined.ArrowDownward, null, tint = GlassAccent, modifier = Modifier.size(18.dp)) },
-                        value = vm.fmtBytes(vm.stats.downloadBytes),
                         modifier = Modifier.weight(1f)
-                    )
+                    ) {
+                        AnimatedBytes(
+                            bytes = vm.stats.downloadBytes,
+                            color = GlassText,
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                    }
                     Box(
                         Modifier
                             .width(1.dp)
@@ -354,9 +364,14 @@ Column(
                     )
                     StatsCell(
                         icon = { Icon(Icons.Outlined.Speed, null, tint = GlassAccent, modifier = Modifier.size(18.dp)) },
-                        value = combinedSpeed(vm.stats.speedUp, vm.stats.speedDown),
                         modifier = Modifier.weight(1f)
-                    )
+                    ) {
+                        AnimatedText(
+                            text = combinedSpeed(vm.stats.speedUp, vm.stats.speedDown),
+                            color = GlassText,
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                    }
                 }
                 Spacer(Modifier.height(10.dp))
                 // Session time row
@@ -373,8 +388,8 @@ Column(
                     Spacer(Modifier.width(10.dp))
                     Text("Время", color = GlassTextMuted, style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.weight(1f))
-                    Text(
-                        vm.fmtDuration(vm.stats.durationSec),
+                    AnimatedText(
+                        text = vm.fmtDuration(vm.stats.durationSec),
                         color = GlassText,
                         style = MaterialTheme.typography.titleMedium
                     )
@@ -476,18 +491,13 @@ private fun BestSettingsDialog(vm: MainViewModel) {
 @Composable
 private fun StatsCell(
     icon: @Composable () -> Unit,
-    value: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
 ) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         icon()
         Spacer(Modifier.height(6.dp))
-        Text(
-            value,
-            color = GlassText,
-            style = MaterialTheme.typography.titleSmall,
-            maxLines = 1
-        )
+        content()
     }
 }
 
