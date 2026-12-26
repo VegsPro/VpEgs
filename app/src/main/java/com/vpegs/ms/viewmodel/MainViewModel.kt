@@ -90,6 +90,12 @@ class MainViewModel : ViewModel() {
     var labsDiag by mutableStateOf(false)
     var labsPrism by mutableStateOf(false)
     var labsAdaptive by mutableStateOf(false)
+    var labsAutoSwitch by mutableStateOf(false)
+    var labsServerMod by mutableStateOf(false)
+    var openServerMod by mutableStateOf(false)
+    var openAutoSwitchSettings by mutableStateOf(false)
+    var consoleVpnAction by mutableStateOf<String?>(null)
+
     var labsDiagRunning by mutableStateOf(false)
     var labsDiagStatus by mutableStateOf("")
     var labsDiagDetail by mutableStateOf("")
@@ -242,7 +248,8 @@ class MainViewModel : ViewModel() {
             return list.sortedBy { it.latencyMs ?: 9999 }
         }
 
-    private var appContext: Context? = null
+    var appContext: Context? = null
+        private set
     private var loaded = false
 
     /** Call once from UI with applicationContext */
@@ -299,6 +306,9 @@ class MainViewModel : ViewModel() {
             labsPrism = Prefs.mstrLabsPrism(ctx)
             labsAdaptive = Prefs.mstrLabsAdaptive(ctx)
             if (labsAdaptive) com.vpegs.ms.labs.AdaptiveOptimizer.start()
+            labsAutoSwitch = com.vpegs.ms.labs.AutoSwitchPrefs.enabled(ctx)
+            if (labsAutoSwitch) startAutoSwitchEngine()
+
 
             try { com.vpegs.ms.core.AppIconManager.syncOnLaunch(ctx) } catch (_: Exception) {}
             hapticsEnabled = Prefs.loadHapticsEnabled(ctx)
@@ -665,9 +675,64 @@ class MainViewModel : ViewModel() {
         labsAdaptive = v
         appContext?.let { com.vpegs.ms.labs.MstrLabsPrefs.setAdaptive(it, v) }
     }
-    fun disableAllLabs() {
-        appContext?.let { com.vpegs.ms.labs.MstrLabsPrefs.disableAll(it) }
+    
+    fun updateLabsAutoSwitch(v: Boolean) {
+        labsAutoSwitch = v
+        val ctx = appContext ?: return
+        com.vpegs.ms.labs.AutoSwitchPrefs.setEnabled(ctx, v)
+        if (v) startAutoSwitchEngine() else com.vpegs.ms.labs.AutoSwitchEngine.stop()
+    }
+
+    fun configJsonFor(id: String): String? = configByServerId[id]
+
+    fun startAutoSwitchEngine() {
+        val ctx = appContext ?: return
+        if (!com.vpegs.ms.labs.AutoSwitchPrefs.enabled(ctx)) return
+        com.vpegs.ms.labs.AutoSwitchEngine.start(
+            ctx = ctx,
+            listProviders = { servers },
+            currentId = { selectedServer?.id },
+            configs = { id -> configByServerId[id] },
+            onSwitch = { node, reason ->
+                withContext(Dispatchers.Main) {
+                    selectServer(node)
+                    com.vpegs.ms.core.DebugLog.i("autoswitch → ${node.name}: $reason")
+                    // Reconnect if VPN was up
+                    if (connState == ConnState.CONNECTED || com.vpegs.ms.vpn.VpEgsVpnService.isConnected) {
+                        softReconnectVpn("autoswitch")
+                    }
+                    true
+                }
+            }
+        )
+    }
+
+    fun consumeConsoleVpnAction(activity: android.app.Activity?) {
+        val a = consoleVpnAction ?: return
+        consoleVpnAction = null
+        when (a) {
+            "start" -> activity?.let { if (connState != ConnState.CONNECTED) prepareAndToggle(it) }
+            "stop" -> activity?.let { if (connState == ConnState.CONNECTED || connState == ConnState.NO_INTERNET) prepareAndToggle(it) }
+            "restart" -> activity?.let {
+                viewModelScope.launch {
+                    if (connState == ConnState.CONNECTED) {
+                        softReconnectVpn("console")
+                    } else prepareAndToggle(it)
+                }
+            }
+            "sub_update" -> refreshAll(appContext ?: return)
+            "sub_update_all" -> refreshAll(appContext ?: return)
+        }
+    }
+
+fun disableAllLabs() {
+        appContext?.let {
+            com.vpegs.ms.labs.MstrLabsPrefs.disableAll(it)
+            com.vpegs.ms.labs.AutoSwitchPrefs.setEnabled(it, false)
+        }
+        com.vpegs.ms.labs.AutoSwitchEngine.stop()
         labsTurbo = false; labsSmart = false; labsDiag = false; labsPrism = false; labsAdaptive = false
+        labsAutoSwitch = false
         labsDiagStatus = ""; labsDiagDetail = ""
     }
     fun runLabsDiagnostics() {

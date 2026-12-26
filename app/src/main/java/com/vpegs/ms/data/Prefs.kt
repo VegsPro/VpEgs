@@ -12,6 +12,8 @@ object Prefs {
     private const val NAME = "vpegs_data"
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE)
+    /** For labs modules that need SharedPreferences access. */
+    fun spPublic(ctx: Context) = sp(ctx)
 
     fun saveSubscriptions(ctx: Context, list: List<Subscription>) {
         val arr = JSONArray()

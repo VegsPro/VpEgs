@@ -54,6 +54,7 @@ object DebugLog {
     }
 
     fun snapshot(): String = lines.joinToString("\n")
+    fun tail(n: Int = 40): List<String> = lines.takeLast(n.coerceAtLeast(1))
 
     fun clear(ctx: Context? = appCtx) {
         lines.clear()

@@ -213,13 +213,14 @@ fun VpEgsApp(vm: MainViewModel) {
                 // Single active tab composition — state is in ViewModel (scroll/search/expanded)
                 // Crossfade avoids composing 5 heavy screens at once (was the lag source)
                 androidx.compose.animation.Crossfade(
-                    targetState = route,
+                    targetState = if (vm.openServerMod) "server_mod" else route,
                     animationSpec = tween(220),
                     label = "tabs",
                     modifier = Modifier.fillMaxSize()
                 ) { r ->
                     key(r) {
                         when (r) {
+                            "server_mod" -> ServerModScreen(vm) { vm.openServerMod = false }
                             Screen.Home.route -> HomeScreen(vm)
                             Screen.Servers.route -> ServersScreen(vm)
                             Screen.Subs.route -> SubscriptionsScreen(vm)
@@ -237,7 +238,7 @@ fun VpEgsApp(vm: MainViewModel) {
                 }
             }
 
-            GlassBottomBar(
+            if (!vm.openServerMod) GlassBottomBar(
                 items = items,
                 currentRoute = route,
                 glassOn = glassOn,
@@ -315,7 +316,7 @@ fun VpEgsApp(vm: MainViewModel) {
 }
 
 @Composable
-private fun GlassBottomBar(
+private fun if (!vm.openServerMod) GlassBottomBar(
     items: List<Screen>,
     currentRoute: String?,
     glassOn: Boolean,
