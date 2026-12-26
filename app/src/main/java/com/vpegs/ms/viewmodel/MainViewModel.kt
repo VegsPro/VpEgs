@@ -91,6 +91,10 @@ class MainViewModel : ViewModel() {
     var labsPrism by mutableStateOf(false)
     var labsAdaptive by mutableStateOf(false)
     var labsAutoSwitch by mutableStateOf(false)
+    var asIntervalSec by mutableStateOf(60)
+    var asThresholdMs by mutableStateOf(25)
+    var asScope by mutableStateOf("all")
+
     var labsServerMod by mutableStateOf(false)
     var openServerMod by mutableStateOf(false)
     var openAutoSwitchSettings by mutableStateOf(false)
@@ -312,6 +316,9 @@ class MainViewModel : ViewModel() {
             labsAdaptive = Prefs.mstrLabsAdaptive(ctx)
             if (labsAdaptive) com.vpegs.ms.labs.AdaptiveOptimizer.start()
             labsAutoSwitch = com.vpegs.ms.labs.AutoSwitchPrefs.enabled(ctx)
+            asIntervalSec = com.vpegs.ms.labs.AutoSwitchPrefs.intervalSec(ctx)
+            asThresholdMs = com.vpegs.ms.labs.AutoSwitchPrefs.thresholdMs(ctx)
+            asScope = com.vpegs.ms.labs.AutoSwitchPrefs.scope(ctx)
             if (labsAutoSwitch) startAutoSwitchEngine()
             labsUltraPack = com.vpegs.ms.labs.UltraPackManager.enabled(ctx)
             if (labsUltraPack) {
@@ -716,6 +723,18 @@ class MainViewModel : ViewModel() {
                 ultraPackBusy = false
             }
         }
+    }
+    fun setAsIntervalSec(v: Int) {
+        asIntervalSec = v
+        appContext?.let { com.vpegs.ms.labs.AutoSwitchPrefs.setIntervalSec(it, v) }
+    }
+    fun setAsThresholdMs(v: Int) {
+        asThresholdMs = v
+        appContext?.let { com.vpegs.ms.labs.AutoSwitchPrefs.setThresholdMs(it, v) }
+    }
+    fun setAsScope(v: String) {
+        asScope = v
+        appContext?.let { com.vpegs.ms.labs.AutoSwitchPrefs.setScope(it, v) }
     }
     fun updateLabsAutoSwitch(v: Boolean) {
         labsAutoSwitch = v

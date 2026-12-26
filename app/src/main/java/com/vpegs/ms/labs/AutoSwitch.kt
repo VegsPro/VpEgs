@@ -1,7 +1,6 @@
 package com.vpegs.ms.labs
 
 import android.content.Context
-import android.content.Intent
 import android.os.SystemClock
 import com.vpegs.ms.core.DebugLog
 import com.vpegs.ms.data.Prefs
@@ -11,6 +10,7 @@ import kotlinx.coroutines.*
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Persisted AutoSwitch settings (defaults: OFF). */
 object AutoSwitchPrefs {
@@ -20,39 +20,46 @@ object AutoSwitchPrefs {
     fun setEnabled(ctx: Context, v: Boolean) =
         Prefs.spPublic(ctx).edit().putBoolean(P + "on", v).apply()
 
-    /** Interval seconds 10..3600, default 60 */
     fun intervalSec(ctx: Context) =
         Prefs.spPublic(ctx).getInt(P + "interval", 60).coerceIn(10, 3600)
-    fun setIntervalSec(ctx: Context, v: Int) =
+    fun setIntervalSec(ctx: Context, v: Int) {
         Prefs.spPublic(ctx).edit().putInt(P + "interval", v.coerceIn(10, 3600)).apply()
+        AutoSwitchEngine.notifySettingsChanged()
+    }
 
-    /** all | current_sub | favorites */
     fun scope(ctx: Context) = Prefs.spPublic(ctx).getString(P + "scope", "all") ?: "all"
-    fun setScope(ctx: Context, v: String) =
+    fun setScope(ctx: Context, v: String) {
         Prefs.spPublic(ctx).edit().putString(P + "scope", v).apply()
+        AutoSwitchEngine.notifySettingsChanged()
+    }
 
-    /** Min ping advantage ms to switch, default 25 */
     fun thresholdMs(ctx: Context) =
         Prefs.spPublic(ctx).getInt(P + "threshold", 25).coerceIn(5, 500)
-    fun setThresholdMs(ctx: Context, v: Int) =
+    fun setThresholdMs(ctx: Context, v: Int) {
         Prefs.spPublic(ctx).edit().putInt(P + "threshold", v.coerceIn(5, 500)).apply()
+        AutoSwitchEngine.notifySettingsChanged()
+    }
 
-    /** Failures before considering current bad, default 2 */
     fun failCount(ctx: Context) =
         Prefs.spPublic(ctx).getInt(P + "fails", 2).coerceIn(1, 10)
-    fun setFailCount(ctx: Context, v: Int) =
+    fun setFailCount(ctx: Context, v: Int) {
         Prefs.spPublic(ctx).edit().putInt(P + "fails", v.coerceIn(1, 10)).apply()
+        AutoSwitchEngine.notifySettingsChanged()
+    }
 
-    /** Cooldown between switches sec, default 120 */
     fun cooldownSec(ctx: Context) =
         Prefs.spPublic(ctx).getInt(P + "cooldown", 120).coerceIn(30, 3600)
-    fun setCooldownSec(ctx: Context, v: Int) =
+    fun setCooldownSec(ctx: Context, v: Int) {
         Prefs.spPublic(ctx).edit().putInt(P + "cooldown", v.coerceIn(30, 3600)).apply()
+        AutoSwitchEngine.notifySettingsChanged()
+    }
 
     fun excludedIds(ctx: Context): Set<String> =
         Prefs.spPublic(ctx).getStringSet(P + "exclude", emptySet()) ?: emptySet()
-    fun setExcludedIds(ctx: Context, ids: Set<String>) =
+    fun setExcludedIds(ctx: Context, ids: Set<String>) {
         Prefs.spPublic(ctx).edit().putStringSet(P + "exclude", HashSet(ids)).apply()
+        AutoSwitchEngine.notifySettingsChanged()
+    }
 
     fun switchCount(ctx: Context) = Prefs.spPublic(ctx).getInt(P + "switch_n", 0)
     fun incSwitchCount(ctx: Context) {
@@ -75,13 +82,13 @@ object AutoSwitchPrefs {
 data class ProbeResult(val id: String, val latencyMs: Int, val ok: Boolean)
 
 /**
- * Background auto server switch. Single loop; off by default.
- * Does not rewrite VPN core — uses callbacks provided by host.
+ * Single-loop AutoSwitch. Prefs re-read every cycle; settings change wakes sleep early.
  */
 object AutoSwitchEngine {
     private val running = AtomicBoolean(false)
     private var job: Job? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val settingsGen = AtomicInteger(0)
 
     @Volatile var status: String = "Выкл"
     @Volatile var lastCheckAt: Long = 0L
@@ -94,18 +101,21 @@ object AutoSwitchEngine {
 
     fun isRunning() = running.get()
 
+    /** Call after any pref change so the loop reloads config / shortens wait. */
+    fun notifySettingsChanged() {
+        settingsGen.incrementAndGet()
+        DebugLog.i("autoswitch: settings changed gen=${settingsGen.get()}")
+    }
+
     fun stop() {
         running.set(false)
+        settingsGen.incrementAndGet()
         job?.cancel()
         job = null
         status = "Выкл"
         DebugLog.i("autoswitch: stop")
     }
 
-    /**
-     * @param listProviders servers + config presence filter done by host
-     * @param onSwitch called on Main with chosen server id; host performs reconnect
-     */
     fun start(
         ctx: Context,
         listProviders: () -> List<ServerNode>,
@@ -117,19 +127,25 @@ object AutoSwitchEngine {
             stop()
             return
         }
-        if (!running.compareAndSet(false, true)) return
+        if (!running.compareAndSet(false, true)) {
+            // already running — just refresh settings
+            notifySettingsChanged()
+            return
+        }
         status = "Запуск…"
         job = scope.launch {
             DebugLog.i("autoswitch: loop start")
             while (isActive && running.get() && AutoSwitchPrefs.enabled(ctx)) {
+                val genAtStart = settingsGen.get()
                 try {
                     if (!VpEgsVpnService.isConnected) {
                         status = "Ожидание VPN"
                         currentFailStreak = 0
-                        delay(3000)
+                        interruptibleDelay(3000L, genAtStart)
                         continue
                     }
                     status = "Проверка…"
+                    // Always read live prefs
                     val interval = AutoSwitchPrefs.intervalSec(ctx) * 1000L
                     val threshold = AutoSwitchPrefs.thresholdMs(ctx)
                     val cooldown = AutoSwitchPrefs.cooldownSec(ctx) * 1000L
@@ -151,10 +167,17 @@ object AutoSwitchEngine {
                     val probes = mutableListOf<ProbeResult>()
                     for (s in servers.take(40)) {
                         if (!isActive || !running.get()) break
+                        if (settingsGen.get() != genAtStart) break // settings changed mid-scan
                         val ms = tcpProbe(s.address, s.port)
                         probes += ProbeResult(s.id, ms ?: -1, ms != null)
                     }
                     lastCheckAt = System.currentTimeMillis()
+
+                    // Drop results if settings changed during scan
+                    if (settingsGen.get() != genAtStart) {
+                        status = "Настройки обновлены"
+                        continue
+                    }
 
                     val curId = currentId()
                     val curProbe = probes.find { it.id == curId }
@@ -219,18 +242,30 @@ object AutoSwitchEngine {
                         }
                     }
 
-                    delay(interval)
+                    interruptibleDelay(interval, genAtStart)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     DebugLog.e("autoswitch loop", e)
                     status = "Ошибка: ${e.message?.take(40)}"
-                    delay(5000)
+                    interruptibleDelay(5000L, genAtStart)
                 }
             }
             running.set(false)
             status = "Выкл"
             DebugLog.i("autoswitch: loop end")
+        }
+    }
+
+    /** Sleep up to [ms], but wake early if settingsGen changes. */
+    private suspend fun interruptibleDelay(ms: Long, genAtStart: Int) {
+        val step = 500L
+        var left = ms
+        while (left > 0 && running.get()) {
+            if (settingsGen.get() != genAtStart) return
+            val d = minOf(step, left)
+            delay(d)
+            left -= d
         }
     }
 
@@ -248,7 +283,6 @@ object AutoSwitchEngine {
         }
     }
 
-    /** One-shot scan without switch. */
     suspend fun scanNow(
         servers: List<ServerNode>,
         configs: (String) -> String?

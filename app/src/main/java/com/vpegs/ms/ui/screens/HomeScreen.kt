@@ -5,13 +5,17 @@ import androidx.compose.animation.fadeIn
 
 import android.app.Activity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -315,18 +319,66 @@ Column(
             enter = androidx.compose.animation.expandVertically(tween(280)) + fadeIn(tween(220)),
             exit = androidx.compose.animation.shrinkVertically(tween(200)) + fadeOut(tween(160))
         ) {
-            Column {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatPill("↑", vm.fmtBytes(vm.stats.uploadBytes), Modifier.weight(1f))
-                    StatPill("↓", vm.fmtBytes(vm.stats.downloadBytes), Modifier.weight(1f))
+            Column(Modifier.fillMaxWidth()) {
+                // Traffic row: ↑ total | ↓ total | speed
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(GlassSurfaceHigh.copy(alpha = if (GlassIsLight) 0.55f else 0.45f))
+                        .border(1.dp, GlassBorder.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
+                        .padding(vertical = 14.dp, horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StatsCell(
+                        icon = { Icon(Icons.Outlined.ArrowUpward, null, tint = GlassAccent, modifier = Modifier.size(18.dp)) },
+                        value = vm.fmtBytes(vm.stats.uploadBytes),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Box(
+                        Modifier
+                            .width(1.dp)
+                            .height(28.dp)
+                            .background(GlassBorder.copy(alpha = 0.5f))
+                    )
+                    StatsCell(
+                        icon = { Icon(Icons.Outlined.ArrowDownward, null, tint = GlassAccent, modifier = Modifier.size(18.dp)) },
+                        value = vm.fmtBytes(vm.stats.downloadBytes),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Box(
+                        Modifier
+                            .width(1.dp)
+                            .height(28.dp)
+                            .background(GlassBorder.copy(alpha = 0.5f))
+                    )
+                    StatsCell(
+                        icon = { Icon(Icons.Outlined.Speed, null, tint = GlassAccent, modifier = Modifier.size(18.dp)) },
+                        value = combinedSpeed(vm.stats.speedUp, vm.stats.speedDown),
+                        modifier = Modifier.weight(1f)
+                    )
                 }
                 Spacer(Modifier.height(10.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatPill("Скор. ↑", vm.stats.speedUp, Modifier.weight(1f))
-                    StatPill("Скор. ↓", vm.stats.speedDown, Modifier.weight(1f))
+                // Session time row
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(GlassSurfaceHigh.copy(alpha = if (GlassIsLight) 0.55f else 0.45f))
+                        .border(1.dp, GlassBorder.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Outlined.Schedule, null, tint = GlassAccent, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("Время", color = GlassTextMuted, style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        vm.fmtDuration(vm.stats.durationSec),
+                        color = GlassText,
+                        style = MaterialTheme.typography.titleMedium
+                    )
                 }
-                Spacer(Modifier.height(10.dp))
-                StatPill("Время", vm.fmtDuration(vm.stats.durationSec), Modifier.fillMaxWidth())
             }
         }
         androidx.compose.animation.AnimatedVisibility(
@@ -418,4 +470,28 @@ private fun BestSettingsDialog(vm: MainViewModel) {
             TextButton(onClick = { vm.showBestSettings = false }) { Text("Отмена") }
         }
     )
+}
+
+
+@Composable
+private fun StatsCell(
+    icon: @Composable () -> Unit,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        icon()
+        Spacer(Modifier.height(6.dp))
+        Text(
+            value,
+            color = GlassText,
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1
+        )
+    }
+}
+
+private fun combinedSpeed(up: String, down: String): String {
+    // Prefer download speed as primary live metric (matches reference single speed)
+    return down.ifBlank { up }.ifBlank { "0 B/s" }
 }

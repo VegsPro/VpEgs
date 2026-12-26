@@ -393,7 +393,7 @@ fun SettingsScreen(vm: MainViewModel) {
                     Spacer(Modifier.height(6.dp))
                     Text(com.vpegs.ms.labs.AutoSwitchEngine.status, color = GlassAccent, style = MaterialTheme.typography.labelSmall)
                     Text(
-                        "Интервал ${com.vpegs.ms.labs.AutoSwitchPrefs.intervalSec(ctx)}с · порог ${com.vpegs.ms.labs.AutoSwitchPrefs.thresholdMs(ctx)}мс · cooldown ${com.vpegs.ms.labs.AutoSwitchPrefs.cooldownSec(ctx)}с",
+                        "Интервал ${vm.asIntervalSec}с · порог ${vm.asThresholdMs}мс · cooldown ${com.vpegs.ms.labs.AutoSwitchPrefs.cooldownSec(ctx)}с",
                         color = GlassTextMuted,
                         style = MaterialTheme.typography.labelSmall
                     )
@@ -402,11 +402,8 @@ fun SettingsScreen(vm: MainViewModel) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(15, 30, 60, 120, 300).forEach { sec ->
                             FilterChip(
-                                selected = com.vpegs.ms.labs.AutoSwitchPrefs.intervalSec(ctx) == sec,
-                                onClick = {
-                                    com.vpegs.ms.labs.AutoSwitchPrefs.setIntervalSec(ctx, sec)
-                                    if (vm.labsAutoSwitch) vm.startAutoSwitchEngine()
-                                },
+                                selected = vm.asIntervalSec == sec,
+                                onClick = { vm.setAsIntervalSec(sec) },
                                 label = { Text("${sec}s") }
                             )
                         }
@@ -416,8 +413,8 @@ fun SettingsScreen(vm: MainViewModel) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(15, 25, 40, 60).forEach { ms ->
                             FilterChip(
-                                selected = com.vpegs.ms.labs.AutoSwitchPrefs.thresholdMs(ctx) == ms,
-                                onClick = { com.vpegs.ms.labs.AutoSwitchPrefs.setThresholdMs(ctx, ms) },
+                                selected = vm.asThresholdMs == ms,
+                                onClick = { vm.setAsThresholdMs(ms) },
                                 label = { Text("$ms") }
                             )
                         }
@@ -427,8 +424,8 @@ fun SettingsScreen(vm: MainViewModel) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("all" to "Все", "current_sub" to "Подписка", "favorites" to "Избранные").forEach { (id, title) ->
                             FilterChip(
-                                selected = com.vpegs.ms.labs.AutoSwitchPrefs.scope(ctx) == id,
-                                onClick = { com.vpegs.ms.labs.AutoSwitchPrefs.setScope(ctx, id) },
+                                selected = vm.asScope == id,
+                                onClick = { vm.setAsScope(id) },
                                 label = { Text(title) }
                             )
                         }
