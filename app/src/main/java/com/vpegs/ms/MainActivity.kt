@@ -238,17 +238,19 @@ fun VpEgsApp(vm: MainViewModel) {
                 }
             }
 
-            if (!vm.openServerMod) GlassBottomBar(
-                items = items,
-                currentRoute = route,
-                glassOn = glassOn,
-                hazeState = hazeState,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                onSelect = { s -> route = s.route }
-            )
+            if (!vm.openServerMod) {
+                GlassBottomBar(
+                    items = items,
+                    currentRoute = route,
+                    glassOn = glassOn,
+                    hazeState = hazeState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    onSelect = { s -> route = s.route }
+                )
+            }
 
             AnimatedVisibility(
                 visible = vm.showHwidPrompt,
@@ -316,7 +318,7 @@ fun VpEgsApp(vm: MainViewModel) {
 }
 
 @Composable
-private fun if (!vm.openServerMod) GlassBottomBar(
+private fun GlassBottomBar(
     items: List<Screen>,
     currentRoute: String?,
     glassOn: Boolean,
