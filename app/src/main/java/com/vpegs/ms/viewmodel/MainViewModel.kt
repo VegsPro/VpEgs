@@ -720,12 +720,12 @@ class MainViewModel : ViewModel() {
                     } else prepareAndToggle(it)
                 }
             }
-            "sub_update" -> refreshAll(appContext ?: return)
-            "sub_update_all" -> refreshAll(appContext ?: return)
+            "sub_update" -> refreshAll(false)
+            "sub_update_all" -> refreshAll(false)
         }
     }
 
-fun disableAllLabs() {
+    fun disableAllLabs() {
         appContext?.let {
             com.vpegs.ms.labs.MstrLabsPrefs.disableAll(it)
             com.vpegs.ms.labs.AutoSwitchPrefs.setEnabled(it, false)
