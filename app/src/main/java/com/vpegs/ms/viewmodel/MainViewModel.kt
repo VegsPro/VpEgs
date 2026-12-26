@@ -94,6 +94,11 @@ class MainViewModel : ViewModel() {
     var labsServerMod by mutableStateOf(false)
     var openServerMod by mutableStateOf(false)
     var openAutoSwitchSettings by mutableStateOf(false)
+    var labsUltraPack by mutableStateOf(false)
+    var ultraPackBusy by mutableStateOf(false)
+    var ultraPackStatus by mutableStateOf("—")
+    var ultraPackDetail by mutableStateOf("")
+
     var consoleVpnAction by mutableStateOf<String?>(null)
 
     var labsDiagRunning by mutableStateOf(false)
@@ -308,6 +313,13 @@ class MainViewModel : ViewModel() {
             if (labsAdaptive) com.vpegs.ms.labs.AdaptiveOptimizer.start()
             labsAutoSwitch = com.vpegs.ms.labs.AutoSwitchPrefs.enabled(ctx)
             if (labsAutoSwitch) startAutoSwitchEngine()
+            labsUltraPack = com.vpegs.ms.labs.UltraPackManager.enabled(ctx)
+            if (labsUltraPack) {
+                val st = com.vpegs.ms.labs.UltraPackManager.status(ctx)
+                ultraPackStatus = st.message
+                ultraPackDetail = "set=${st.resourceSetId} files=${st.fileCount}"
+            }
+
 
 
             try { com.vpegs.ms.core.AppIconManager.syncOnLaunch(ctx) } catch (_: Exception) {}
@@ -676,6 +688,35 @@ class MainViewModel : ViewModel() {
         appContext?.let { com.vpegs.ms.labs.MstrLabsPrefs.setAdaptive(it, v) }
     }
     
+    fun updateLabsUltraPack(v: Boolean) {
+        labsUltraPack = v
+        appContext?.let { com.vpegs.ms.labs.UltraPackManager.setEnabled(it, v) }
+        if (v) {
+            val ctx = appContext ?: return
+            val st = com.vpegs.ms.labs.UltraPackManager.status(ctx)
+            ultraPackStatus = st.message
+            ultraPackDetail = "set=${st.resourceSetId} files=${st.fileCount}"
+        } else {
+            ultraPackStatus = "Выкл"
+            ultraPackDetail = ""
+        }
+    }
+    fun runUltraPackVerify() {
+        if (ultraPackBusy) return
+        val ctx = appContext ?: return
+        ultraPackBusy = true
+        viewModelScope.launch {
+            try {
+                ultraPackStatus = com.vpegs.ms.labs.UltraPackManager.verify(ctx)
+                val st = com.vpegs.ms.labs.UltraPackManager.status(ctx)
+                ultraPackDetail = "set=${st.resourceSetId} files=${st.fileCount}"
+            } catch (e: Exception) {
+                ultraPackStatus = "Ошибка: ${e.message}"
+            } finally {
+                ultraPackBusy = false
+            }
+        }
+    }
     fun updateLabsAutoSwitch(v: Boolean) {
         labsAutoSwitch = v
         val ctx = appContext ?: return
@@ -733,6 +774,8 @@ class MainViewModel : ViewModel() {
         com.vpegs.ms.labs.AutoSwitchEngine.stop()
         labsTurbo = false; labsSmart = false; labsDiag = false; labsPrism = false; labsAdaptive = false
         labsAutoSwitch = false
+        labsUltraPack = false
+        ultraPackStatus = "Выкл"; ultraPackDetail = ""
         labsDiagStatus = ""; labsDiagDetail = ""
     }
     fun runLabsDiagnostics() {

@@ -304,17 +304,76 @@ fun SettingsScreen(vm: MainViewModel) {
                 Icon(Icons.Outlined.WarningAmber, null, tint = GlassDanger, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    "MstrLabs — экспериментальная лаборатория. Функции в стадии тестирования; возможны сбои и лишняя нагрузка. Используйте на свой страх и риск.",
+                    "MstrLabs — экспериментальная лаборатория VpEgs. Функции в стадии тестирования. Возможны сбои, лишняя нагрузка и несовместимость. Используйте на свой страх и риск. Каждую функцию можно отключить.",
                     style = MaterialTheme.typography.labelMedium,
                     color = GlassText
                 )
             }
             Spacer(Modifier.height(10.dp))
+            Text("Экспериментальные технологии", style = MaterialTheme.typography.labelMedium, color = GlassTextMuted)
+            Spacer(Modifier.height(6.dp))
+
+            LabsToggle(
+                title = "VIX Turbo Engine",
+                subtitle = "Анализ задержки и скорости текущего VPN (без смены ядра)",
+                checked = vm.labsTurbo,
+                status = if (vm.labsTurbo) com.vpegs.ms.labs.TurboEngine.lastNote else "Выкл",
+                onChange = { vm.updateLabsTurbo(it) }
+            )
+            LabsToggle(
+                title = "Smart Server Selection",
+                subtitle = "«Лучший» учитывает пинг, джиттер и потери, не только min RTT",
+                checked = vm.labsSmart,
+                status = if (vm.labsSmart) "Активна для кнопки Лучший" else "Выкл",
+                onChange = { vm.updateLabsSmart(it) }
+            )
+            LabsToggle(
+                title = "Advanced Network Diagnostics",
+                subtitle = "Проверка TUN / SOCKS / DNS / интернет через VPN",
+                checked = vm.labsDiag,
+                status = vm.labsDiagStatus.ifBlank { if (vm.labsDiag) "Готова" else "Выкл" },
+                onChange = { vm.updateLabsDiag(it) },
+                extra = {
+                    if (vm.labsDiag) {
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick = { vm.runLabsDiagnostics() },
+                            enabled = !vm.labsDiagRunning,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (vm.labsDiagRunning) {
+                                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            Text(if (vm.labsDiagRunning) "Проверка…" else "Запустить диагностику")
+                        }
+                        if (vm.labsDiagDetail.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(vm.labsDiagDetail, style = MaterialTheme.typography.labelSmall, color = GlassTextMuted)
+                        }
+                    }
+                }
+            )
+            LabsToggle(
+                title = "Prism Download Engine",
+                subtitle = "Параллельная загрузка файлов (HTTP Range). Не ускоряет чужой трафик",
+                checked = vm.labsPrism,
+                status = if (vm.labsPrism) "Доступен API загрузки" else "Выкл",
+                onChange = { vm.updateLabsPrism(it) }
+            )
+            LabsToggle(
+                title = "Adaptive Connection Optimizer",
+                subtitle = "Мониторинг качества; советы без автосмены сервера",
+                checked = vm.labsAdaptive,
+                status = if (vm.labsAdaptive) com.vpegs.ms.labs.AdaptiveOptimizer.lastAdvice else "Выкл",
+                onChange = { vm.updateLabsAdaptive(it) }
+            )
 
             // AutoSwitch
             Column(
                 Modifier
                     .fillMaxWidth()
+                    .padding(vertical = 6.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(GlassSurfaceHigh.copy(alpha = 0.35f))
                     .padding(12.dp)
@@ -323,30 +382,23 @@ fun SettingsScreen(vm: MainViewModel) {
                     Column(Modifier.weight(1f)) {
                         Text("AutoSwitch", color = GlassText, style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            "Автовыбор сервера по качеству (ping, доступность). OFF по умолчанию.",
+                            "Автовыбор сервера по качеству. OFF по умолчанию.",
                             color = GlassTextMuted,
                             style = MaterialTheme.typography.labelSmall
                         )
                     }
-                    Switch(
-                        checked = vm.labsAutoSwitch,
-                        onCheckedChange = { vm.updateLabsAutoSwitch(it) }
-                    )
+                    Switch(checked = vm.labsAutoSwitch, onCheckedChange = { vm.updateLabsAutoSwitch(it) })
                 }
                 if (vm.labsAutoSwitch) {
                     Spacer(Modifier.height(6.dp))
-                    Text(
-                        com.vpegs.ms.labs.AutoSwitchEngine.status,
-                        color = GlassAccent,
-                        style = MaterialTheme.typography.labelSmall
-                    )
+                    Text(com.vpegs.ms.labs.AutoSwitchEngine.status, color = GlassAccent, style = MaterialTheme.typography.labelSmall)
                     Text(
                         "Интервал ${com.vpegs.ms.labs.AutoSwitchPrefs.intervalSec(ctx)}с · порог ${com.vpegs.ms.labs.AutoSwitchPrefs.thresholdMs(ctx)}мс · cooldown ${com.vpegs.ms.labs.AutoSwitchPrefs.cooldownSec(ctx)}с",
                         color = GlassTextMuted,
                         style = MaterialTheme.typography.labelSmall
                     )
                     Spacer(Modifier.height(6.dp))
-                    Text("Интервал проверки (сек)", color = GlassTextMuted, style = MaterialTheme.typography.labelSmall)
+                    Text("Интервал (сек)", color = GlassTextMuted, style = MaterialTheme.typography.labelSmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(15, 30, 60, 120, 300).forEach { sec ->
                             FilterChip(
@@ -366,7 +418,7 @@ fun SettingsScreen(vm: MainViewModel) {
                             FilterChip(
                                 selected = com.vpegs.ms.labs.AutoSwitchPrefs.thresholdMs(ctx) == ms,
                                 onClick = { com.vpegs.ms.labs.AutoSwitchPrefs.setThresholdMs(ctx, ms) },
-                                label = { Text("${ms}") }
+                                label = { Text("$ms") }
                             )
                         }
                     }
@@ -384,19 +436,18 @@ fun SettingsScreen(vm: MainViewModel) {
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
-
             // ServerMod
             Column(
                 Modifier
                     .fillMaxWidth()
+                    .padding(vertical = 6.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(GlassSurfaceHigh.copy(alpha = 0.35f))
                     .padding(12.dp)
             ) {
                 Text("ServerMod", color = GlassText, style = MaterialTheme.typography.bodyLarge)
                 Text(
-                    "Консоль управления VpEgs (без shell). Минимальная нагрузка.",
+                    "Консоль управления VpEgs (Termux-стиль, без shell).",
                     color = GlassTextMuted,
                     style = MaterialTheme.typography.labelSmall
                 )
@@ -405,17 +456,54 @@ fun SettingsScreen(vm: MainViewModel) {
                     onClick = { vm.openServerMod = true },
                     colors = ButtonDefaults.buttonColors(containerColor = GlassPrimary),
                     modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Открыть консоль")
+                ) { Text("Открыть консоль") }
+            }
+
+            // UltraPack
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(GlassSurfaceHigh.copy(alpha = 0.35f))
+                    .padding(12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("UltraPack", color = GlassText, style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Экспериментальная целостность/обслуживание упакованных ресурсов. OFF по умолчанию.",
+                            color = GlassTextMuted,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                    Switch(checked = vm.labsUltraPack, onCheckedChange = { vm.updateLabsUltraPack(it) })
+                }
+                if (vm.labsUltraPack) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(vm.ultraPackStatus, color = GlassAccent, style = MaterialTheme.typography.labelSmall)
+                    if (vm.ultraPackDetail.isNotBlank()) {
+                        Text(vm.ultraPackDetail, color = GlassTextMuted, style = MaterialTheme.typography.labelSmall)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = { vm.runUltraPackVerify() },
+                        enabled = !vm.ultraPackBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (vm.ultraPackBusy) {
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(if (vm.ultraPackBusy) "Проверка…" else "Проверить целостность")
+                    }
                 }
             }
 
             Spacer(Modifier.height(8.dp))
             OutlinedButton(
                 onClick = {
-                    vm.updateLabsAutoSwitch(false)
                     vm.openServerMod = false
-                    com.vpegs.ms.labs.MstrLabsPrefs.disableAll(ctx)
                     vm.disableAllLabs()
                 },
                 modifier = Modifier.fillMaxWidth(),

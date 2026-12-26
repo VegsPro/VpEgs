@@ -15,7 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 data class ConsoleLine(val text: String, val kind: Kind = Kind.Normal) {
-    enum class Kind { Normal, Cmd, Ok, Warn, Err, Sys }
+    enum class Kind { Normal, Cmd, Ok, Warn, Err, Sys, Dim }
 }
 
 /**
