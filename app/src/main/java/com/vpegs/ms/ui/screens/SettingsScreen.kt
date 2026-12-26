@@ -403,7 +403,7 @@ fun SettingsScreen(vm: MainViewModel) {
                         listOf(15, 30, 60, 120, 300).forEach { sec ->
                             FilterChip(
                                 selected = vm.asIntervalSec == sec,
-                                onClick = { vm.setAsIntervalSec(sec) },
+                                onClick = { vm.updateAsIntervalSec(sec) },
                                 label = { Text("${sec}s") }
                             )
                         }
@@ -414,7 +414,7 @@ fun SettingsScreen(vm: MainViewModel) {
                         listOf(15, 25, 40, 60).forEach { ms ->
                             FilterChip(
                                 selected = vm.asThresholdMs == ms,
-                                onClick = { vm.setAsThresholdMs(ms) },
+                                onClick = { vm.updateAsThresholdMs(ms) },
                                 label = { Text("$ms") }
                             )
                         }
@@ -425,7 +425,7 @@ fun SettingsScreen(vm: MainViewModel) {
                         listOf("all" to "Все", "current_sub" to "Подписка", "favorites" to "Избранные").forEach { (id, title) ->
                             FilterChip(
                                 selected = vm.asScope == id,
-                                onClick = { vm.setAsScope(id) },
+                                onClick = { vm.updateAsScope(id) },
                                 label = { Text(title) }
                             )
                         }

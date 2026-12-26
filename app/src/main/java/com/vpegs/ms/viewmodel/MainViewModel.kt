@@ -724,15 +724,15 @@ class MainViewModel : ViewModel() {
             }
         }
     }
-    fun setAsIntervalSec(v: Int) {
+    fun updateAsIntervalSec(v: Int) {
         asIntervalSec = v
         appContext?.let { com.vpegs.ms.labs.AutoSwitchPrefs.setIntervalSec(it, v) }
     }
-    fun setAsThresholdMs(v: Int) {
+    fun updateAsThresholdMs(v: Int) {
         asThresholdMs = v
         appContext?.let { com.vpegs.ms.labs.AutoSwitchPrefs.setThresholdMs(it, v) }
     }
-    fun setAsScope(v: String) {
+    fun updateAsScope(v: String) {
         asScope = v
         appContext?.let { com.vpegs.ms.labs.AutoSwitchPrefs.setScope(it, v) }
     }
