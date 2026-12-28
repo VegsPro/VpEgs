@@ -311,20 +311,52 @@ fun AppsScreen(vm: MainViewModel) {
                         onToggle = { showAds = !showAds }
                     ) {
                         Text(
-                            "Блокировка рекламы и трекеров в выбранных приложениях",
+                            "DNS/доменная блокировка через VPN (Xray). Действует на весь трафик в туннеле — не MITM. DoH в браузере может обходить фильтр.",
                             style = MaterialTheme.typography.labelSmall,
                             color = GlassTextMuted
                         )
                         Spacer(Modifier.height(8.dp))
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("AdBlock", color = GlassText, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    if (vm.adBlockMaster) "Включён" else "Выключен",
+                                    color = GlassTextMuted,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                            Switch(
+                                checked = vm.adBlockMaster,
+                                onCheckedChange = { vm.setAdBlockMaster(it) }
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text("Профиль списков", color = GlassTextMuted, style = MaterialTheme.typography.labelSmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = vm.adBlockProfile == "comfort",
+                                onClick = { vm.setAdBlockProfile("comfort") },
+                                label = { Text("Comfort") }
+                            )
+                            FilterChip(
+                                selected = vm.adBlockProfile == "strict",
+                                onClick = { vm.setAdBlockProfile("strict") },
+                                label = { Text("Strict") }
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
-                                onClick = { vm.setAllAdBlock(true) },
+                                onClick = { vm.setAllAdBlock(true); vm.setAdBlockMaster(true) },
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(10.dp),
                                 contentPadding = PaddingValues(vertical = 6.dp)
                             ) { Text("Все вкл", color = GlassText, style = MaterialTheme.typography.labelLarge) }
                             OutlinedButton(
-                                onClick = { vm.setAllAdBlock(false) },
+                                onClick = { vm.setAllAdBlock(false); vm.setAdBlockMaster(false) },
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(10.dp),
                                 contentPadding = PaddingValues(vertical = 6.dp)

@@ -167,6 +167,8 @@ class MainViewModel : ViewModel() {
     var serverDetailTarget by mutableStateOf<com.vpegs.ms.data.ServerNode?>(null)
     var subSettingsTarget by mutableStateOf<com.vpegs.ms.data.Subscription?>(null)
     var adWhitelist by mutableStateOf<List<String>>(emptyList())
+    var adBlockMaster by mutableStateOf(false)
+    var adBlockProfile by mutableStateOf("comfort")
     var adListInfo by mutableStateOf("список: встроенный")
     var adListUpdating by mutableStateOf(false)
 
@@ -349,6 +351,8 @@ class MainViewModel : ViewModel() {
             }
             adWhitelist = Prefs.loadAdWhitelist(ctx)
             adListInfo = com.vpegs.ms.core.AdBlockEngine.lastUpdateInfo(ctx)
+            adBlockMaster = com.vpegs.ms.core.AdBlockEngine.masterEnabled(ctx)
+            adBlockProfile = if (com.vpegs.ms.core.AdBlockEngine.profile(ctx) == com.vpegs.ms.core.AdBlockEngine.Profile.STRICT) "strict" else "comfort"
             showBuiltinServers = Prefs.loadShowBuiltin(ctx)
             expandedSubIds = Prefs.loadExpandedSubs(ctx)
             bestAllowRu = Prefs.loadBestAllowRu(ctx)
@@ -2207,6 +2211,22 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
         if (connState == ConnState.CONNECTED) lastError = "Whitelist · реконнект VPN"
     }
 
+    fun setAdBlockMaster(v: Boolean) {
+        adBlockMaster = v
+        appContext?.let { com.vpegs.ms.core.AdBlockEngine.setMasterEnabled(it, v) }
+        softReconnectVpn("adblock-master")
+    }
+    fun setAdBlockProfile(profile: String) {
+        adBlockProfile = profile
+        appContext?.let {
+            com.vpegs.ms.core.AdBlockEngine.setProfile(
+                it,
+                if (profile == "strict") com.vpegs.ms.core.AdBlockEngine.Profile.STRICT
+                else com.vpegs.ms.core.AdBlockEngine.Profile.COMFORT
+            )
+        }
+        softReconnectVpn("adblock-profile")
+    }
     fun updateAdBlockLists() {
         val ctx = appContext ?: return
         if (adListUpdating) return
@@ -2217,6 +2237,8 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
                     com.vpegs.ms.core.AdBlockEngine.updateLists(ctx)
                 }
                 adListInfo = com.vpegs.ms.core.AdBlockEngine.lastUpdateInfo(ctx)
+            adBlockMaster = com.vpegs.ms.core.AdBlockEngine.masterEnabled(ctx)
+            adBlockProfile = if (com.vpegs.ms.core.AdBlockEngine.profile(ctx) == com.vpegs.ms.core.AdBlockEngine.Profile.STRICT) "strict" else "comfort"
                 lastError = if (n < 0) "Не удалось скачать списки"
                 else "Скачано $n доменов"
             } catch (e: Exception) {

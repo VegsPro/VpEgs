@@ -12,7 +12,7 @@ import java.net.IDN
 object TunConfigAdapter {
 
     /** Ad domains injected into routing — keep modest for mobile JSON size. */
-    private const val MAX_AD_DOMAINS = 400
+    private const val MAX_AD_DOMAINS = 2500
 
     /**
      * Soft cap for bypass domains in one config.
@@ -125,12 +125,19 @@ object TunConfigAdapter {
             )
         }
         dnsServers.put("1.1.1.1").put("8.8.8.8")
-        out.put(
-            "dns",
-            JSONObject()
-                .put("servers", dnsServers)
-                .put("queryStrategy", "UseIPv4")
-        )
+        // Map blocked ad domains to localhost so DNS resolves to sinkhole even before routing
+        val hosts = JSONObject()
+        if (blockAds) {
+            for (d in ads.take(800)) {
+                // Xray dns.hosts: domain → IP
+                hosts.put(d, "127.0.0.1")
+            }
+        }
+        val dnsObj = JSONObject()
+            .put("servers", dnsServers)
+            .put("queryStrategy", "UseIPv4")
+        if (hosts.length() > 0) dnsObj.put("hosts", hosts)
+        out.put("dns", dnsObj)
 
         out.put(
             "inbounds",

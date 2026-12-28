@@ -101,9 +101,7 @@ class VpEgsVpnService : VpnService() {
             // Always re-read prefs on connect — stale in-memory rules caused
             // domain bypass / adblock to "die" after several days of uptime.
             val domains = com.vpegs.ms.data.Prefs.loadDomainBypass(this)
-            val adSet = com.vpegs.ms.data.Prefs.loadAdBlockPackages(this)
-            val blockAds = adSet.isNotEmpty()
-            // Prefer on-disk list (refreshed by worker); fall back to builtin
+            val blockAds = com.vpegs.ms.core.AdBlockEngine.isEffectivelyEnabled(this)
             val adDomains = if (blockAds) {
                 try {
                     val loaded = com.vpegs.ms.core.AdBlockEngine.loadDomains(this)
@@ -112,7 +110,11 @@ class VpEgsVpnService : VpnService() {
                     com.vpegs.ms.core.AdBlockEngine.BUILTIN
                 }
             } else emptyList()
-            val adWl = com.vpegs.ms.data.Prefs.loadAdWhitelist(this)
+            // Custom allow + legacy whitelist
+            val adWl = (
+                com.vpegs.ms.data.Prefs.loadAdWhitelist(this) +
+                    com.vpegs.ms.core.AdBlockEngine.loadCustomAllow(this)
+                ).distinct()
             val lanProxy = com.vpegs.ms.data.Prefs.loadLocalProxyLan(this)
             // Opportunistic ad-list refresh if older than 3 days (non-blocking best-effort)
             if (blockAds) {
