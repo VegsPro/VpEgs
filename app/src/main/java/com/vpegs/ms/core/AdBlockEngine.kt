@@ -92,7 +92,7 @@ object AdBlockEngine {
     private fun listFile(ctx: Context, p: Profile) =
         File(ctx.filesDir, if (p == Profile.STRICT) LIST_STRICT else LIST_COMFORT)
 
-    private fun metaFile(ctx: Context) = File(ctx.filesDir, META_FILE)
+    fun metaFile(ctx: Context) = File(ctx.filesDir, META_FILE)
 
     fun lastUpdateInfo(ctx: Context): String {
         val m = metaFile(ctx)
