@@ -330,7 +330,7 @@ fun AppsScreen(vm: MainViewModel) {
                             }
                             Switch(
                                 checked = vm.adBlockMaster,
-                                onCheckedChange = { vm.setAdBlockMaster(it) }
+                                onCheckedChange = { vm.updateAdBlockMaster(it) }
                             )
                         }
                         Spacer(Modifier.height(6.dp))
@@ -338,25 +338,25 @@ fun AppsScreen(vm: MainViewModel) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(
                                 selected = vm.adBlockProfile == "comfort",
-                                onClick = { vm.setAdBlockProfile("comfort") },
+                                onClick = { vm.updateAdBlockProfile("comfort") },
                                 label = { Text("Comfort") }
                             )
                             FilterChip(
                                 selected = vm.adBlockProfile == "strict",
-                                onClick = { vm.setAdBlockProfile("strict") },
+                                onClick = { vm.updateAdBlockProfile("strict") },
                                 label = { Text("Strict") }
                             )
                         }
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
-                                onClick = { vm.setAllAdBlock(true); vm.setAdBlockMaster(true) },
+                                onClick = { vm.setAllAdBlock(true); vm.updateAdBlockMaster(true) },
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(10.dp),
                                 contentPadding = PaddingValues(vertical = 6.dp)
                             ) { Text("Все вкл", color = GlassText, style = MaterialTheme.typography.labelLarge) }
                             OutlinedButton(
-                                onClick = { vm.setAllAdBlock(false); vm.setAdBlockMaster(false) },
+                                onClick = { vm.setAllAdBlock(false); vm.updateAdBlockMaster(false) },
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(10.dp),
                                 contentPadding = PaddingValues(vertical = 6.dp)

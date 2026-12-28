@@ -2211,12 +2211,12 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
         if (connState == ConnState.CONNECTED) lastError = "Whitelist · реконнект VPN"
     }
 
-    fun setAdBlockMaster(v: Boolean) {
+    fun updateAdBlockMaster(v: Boolean) {
         adBlockMaster = v
         appContext?.let { com.vpegs.ms.core.AdBlockEngine.setMasterEnabled(it, v) }
         softReconnectVpn("adblock-master")
     }
-    fun setAdBlockProfile(profile: String) {
+    fun updateAdBlockProfile(profile: String) {
         adBlockProfile = profile
         appContext?.let {
             com.vpegs.ms.core.AdBlockEngine.setProfile(
