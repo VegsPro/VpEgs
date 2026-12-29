@@ -447,7 +447,7 @@ class MainViewModel : ViewModel() {
         if (connState != ConnState.CONNECTED && connState != ConnState.NO_INTERNET) return
         val ctx = appContext ?: return
         val server = selectedServer ?: return
-        val cfg = configByServerId[s.id] ?: return
+        val cfg = configByServerId[server.id] ?: return
         // Debounce rapid domain edits into one reconnect
         domainReconnectJob?.cancel()
         domainReconnectJob = viewModelScope.launch {
@@ -492,21 +492,21 @@ class MainViewModel : ViewModel() {
     private fun connect(ctx: Context) {
 
         var server = selectedServer ?: return
-        var cfg = configByServerId[s.id]
+        var cfg = configByServerId[server.id]
         // Recover after background refresh: reload maps / match by address
         if (cfg.isNullOrBlank()) {
             try {
                 configByServerId.putAll(Prefs.loadConfigs(ctx))
-                cfg = configByServerId[s.id]
+                cfg = configByServerId[server.id]
                 if (cfg.isNullOrBlank()) {
-                    cfg = if (s.id == com.vpegs.ms.vpn.warp.WarpCore.SERVER_ID) {
+                    cfg = if (server.id == com.vpegs.ms.vpn.warp.WarpCore.SERVER_ID) {
                         try { com.vpegs.ms.vpn.warp.WarpCore.ensureConfig(ctx) } catch (e: Exception) {
                             com.vpegs.ms.core.DebugLog.e("warp ensure", e)
                             lastError = "WARP: ${e.message}"
                             null
                         }
                     } else com.vpegs.ms.data.SecureStore.getConfig(ctx, server.id)
-                    if (!cfg.isNullOrBlank()) configByServerId[s.id] = cfg
+                    if (!cfg.isNullOrBlank()) configByServerId[server.id] = cfg
                 }
             } catch (_: Exception) {}
         }
@@ -2190,7 +2190,7 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
                 })
                 delay(800)
                 val server = selectedServer ?: return@launch
-                val cfg = configByServerId[s.id] ?: return@launch
+                val cfg = configByServerId[server.id] ?: return@launch
                 c.startForegroundService(Intent(c, VpEgsVpnService::class.java).apply {
                     action = VpEgsVpnService.ACTION_CONNECT
                     putExtra(VpEgsVpnService.EXTRA_SERVER_NAME, "${server.flag} ${server.name}")
