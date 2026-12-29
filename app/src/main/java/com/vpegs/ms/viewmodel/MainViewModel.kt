@@ -396,8 +396,8 @@ class MainViewModel : ViewModel() {
     private fun persist() {
         val ctx = appContext ?: return
         // Snapshot on caller thread, write on IO — avoid ANR
-        val subs = subscriptions
-        val srvs = servers
+        val subs = subscriptions.filter { it.id != com.vpegs.ms.vpn.warp.WarpCore.SUB_ID }
+        val srvs = servers // WARP node may be included; reinjected on load
         val cfgs = configByServerId.toMap()
         val sel = selectedServer?.id
         val g = globalProxyMode
@@ -756,9 +756,31 @@ class MainViewModel : ViewModel() {
     
     /** Always keep ⚙️ WARP 1.1.1.1 first; independent of subscriptions. */
     private fun injectWarpServer(list: List<com.vpegs.ms.data.ServerNode>): List<com.vpegs.ms.data.ServerNode> {
+        ensureWarpSubscription()
+        groupsCacheKey = ""
+        groupsCache = emptyList()
         val rest = list.filter { it.id != com.vpegs.ms.vpn.warp.WarpCore.SERVER_ID }
         val warp = com.vpegs.ms.vpn.warp.WarpCore.serverNode(selectedServer?.id)
         return listOf(warp) + rest
+    }
+
+    /** Virtual subscription so Servers screen groups WARP (not dropped as orphan). */
+    private fun ensureWarpSubscription() {
+        if (subscriptions.any { it.id == com.vpegs.ms.vpn.warp.WarpCore.SUB_ID }) return
+        subscriptions = listOf(
+            com.vpegs.ms.data.Subscription(
+                id = com.vpegs.ms.vpn.warp.WarpCore.SUB_ID,
+                name = "⚙️ WARP",
+                url = "builtin://warp",
+                autoUpdate = false,
+                serversCount = 1,
+                announce = "Cloudflare WARP · WireGuard"
+            )
+        ) + subscriptions.filter { it.id != com.vpegs.ms.vpn.warp.WarpCore.SUB_ID }
+        // Expand WARP group by default
+        if (com.vpegs.ms.vpn.warp.WarpCore.SUB_ID !in expandedSubIds) {
+            expandedSubIds = expandedSubIds + com.vpegs.ms.vpn.warp.WarpCore.SUB_ID
+        }
     }
 
     fun configJsonFor(id: String): String? = configByServerId[id]
@@ -2101,21 +2123,39 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
         }
         if (key == groupsCacheKey && groupsCache.isNotEmpty()) return groupsCache
 
-        var list = servers
+        ensureWarpSubscription()
+        // Guarantee WARP node is present even if servers list was wiped
+        var list = if (servers.none { it.id == com.vpegs.ms.vpn.warp.WarpCore.SERVER_ID }) {
+            injectWarpServer(servers)
+        } else servers
         if (!showBuiltinServers) {
-            list = list.filter { it.subscriptionId != BuiltInConfigSources.SUB_ID }
+            list = list.filter {
+                it.subscriptionId != BuiltInConfigSources.SUB_ID ||
+                    it.id == com.vpegs.ms.vpn.warp.WarpCore.SERVER_ID
+            }
         }
-        if (showOnlyFavorites) list = list.filter { it.isFavorite }
+        if (showOnlyFavorites) {
+            // WARP always visible unless user searches something else
+            list = list.filter {
+                it.isFavorite || it.id == com.vpegs.ms.vpn.warp.WarpCore.SERVER_ID
+            }
+        }
         if (searchQuery.isNotBlank()) {
             val q = searchQuery.lowercase()
             list = list.filter {
                 it.name.lowercase().contains(q) ||
                 it.country.lowercase().contains(q) ||
-                it.protocol.display.lowercase().contains(q)
+                it.protocol.display.lowercase().contains(q) ||
+                it.id == com.vpegs.ms.vpn.warp.WarpCore.SERVER_ID && ("warp" in q || "1.1.1.1" in q)
             }
         }
-        val subs = if (showBuiltinServers) subscriptions
-        else subscriptions.filter { it.id != BuiltInConfigSources.SUB_ID }
+        // WARP sub always first
+        val warpSub = subscriptions.filter { it.id == com.vpegs.ms.vpn.warp.WarpCore.SUB_ID }
+        val otherSubs = if (showBuiltinServers) subscriptions.filter { it.id != com.vpegs.ms.vpn.warp.WarpCore.SUB_ID }
+        else subscriptions.filter {
+            it.id != BuiltInConfigSources.SUB_ID && it.id != com.vpegs.ms.vpn.warp.WarpCore.SUB_ID
+        }
+        val subs = warpSub + otherSubs
         val result = subs.mapNotNull { sub ->
             val nodes = list.filter { it.subscriptionId == sub.id }
                 .let { nodes ->

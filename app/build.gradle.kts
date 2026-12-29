@@ -12,7 +12,7 @@ android {
         applicationId = "com.vpegs.ms"
         minSdk = 29
         targetSdk = 35
-        versionCode = 181
+        versionCode = 182
         versionName = "2.7.3"
         // Only real phone ABIs — cuts APK ~half (drop x86 emulator libs)
         ndk {
