@@ -558,16 +558,15 @@ class MainViewModel : ViewModel() {
         VpEgsVpnService.isConnected = false
         connState = ConnState.CONNECTING
         val app = ctx.applicationContext
-        val i = Intent(app, VpEgsVpnService::class.java).apply {
-            action = VpEgsVpnService.ACTION_CONNECT
-            putExtra(VpEgsVpnService.EXTRA_SERVER_NAME, "${server.flag} ${server.name}")
-            putExtra(VpEgsVpnService.EXTRA_CONFIG_JSON, cfg)
-        }
-        try {
-            app.startForegroundService(i)
-        } catch (e: Exception) {
-            lastError = "startService: ${e.message}"
-            connState = ConnState.DISCONNECTED
+        val label = "${server.flag} ${server.name}"
+        val ok = com.vpegs.ms.vpn.engine.ConnectionManager.requestConnect(app, label, cfg)
+        if (!ok) {
+            lastError = com.vpegs.ms.vpn.engine.ConnectionManager.lastError ?: "Подключение занято"
+            if (com.vpegs.ms.vpn.engine.ConnectionManager.state() ==
+                com.vpegs.ms.vpn.engine.ConnectionState.ERROR
+            ) {
+                connState = ConnState.DISCONNECTED
+            }
             return
         }
         try {
@@ -610,9 +609,7 @@ class MainViewModel : ViewModel() {
         connState = ConnState.DISCONNECTING
         lastError = null
         viewModelScope.launch {
-            ctx.startService(Intent(ctx, VpEgsVpnService::class.java).apply {
-                action = VpEgsVpnService.ACTION_DISCONNECT
-            })
+            com.vpegs.ms.vpn.engine.ConnectionManager.requestDisconnect(ctx)
             delay(500)
             connState = ConnState.DISCONNECTED
             stopStats()

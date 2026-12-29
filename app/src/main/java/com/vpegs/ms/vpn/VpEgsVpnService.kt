@@ -48,10 +48,18 @@ class VpEgsVpnService : VpnService() {
                     stopSelf()
                     return START_NOT_STICKY
                 }
-                val gen = ++connectGeneration
+                val extGen = intent.getIntExtra(EXTRA_GENERATION, 0)
+                val gen = if (extGen > 0) {
+                    connectGeneration = extGen
+                    extGen
+                } else {
+                    ++connectGeneration
+                }
+                com.vpegs.ms.vpn.engine.ConnectionManager.onStage(
+                    com.vpegs.ms.vpn.engine.ConnectionState.STARTING_CORE
+                )
                 createNotificationChannel()
-                // Single shared notification id with control service
-                startForeground(NOTIFICATION_ID, buildNotification(name, "запуск…"))
+                startForeground(NOTIFICATION_ID, buildNotification(name, "ядро…"))
                 try { VpnControlService.start(this) } catch (_: Exception) {}
                 Thread({
                     try {
@@ -68,11 +76,14 @@ class VpEgsVpnService : VpnService() {
             }
             ACTION_DISCONNECT -> {
                 connectGeneration++
+                com.vpegs.ms.vpn.engine.ConnectionManager.onStage(
+                    com.vpegs.ms.vpn.engine.ConnectionState.STOPPING
+                )
                 stopVpnInternal()
                 isConnected = false
                 lastError = null
+                com.vpegs.ms.vpn.engine.ConnectionManager.onServiceDisconnected()
                 try { com.vpegs.ms.ui.tile.VpEgsTileService.requestUpdate(this) } catch (_: Exception) {}
-                // Hand off ongoing control notification (do not wipe management UI)
                 try { VpnControlService.start(this) } catch (_: Exception) {}
                 stopForeground(STOP_FOREGROUND_DETACH)
                 stopSelf()
@@ -147,6 +158,9 @@ class VpEgsVpnService : VpnService() {
             fail("newCore: ${e.message}"); stopSelf(); return
         }
         try {
+            com.vpegs.ms.vpn.engine.ConnectionManager.onStage(
+                com.vpegs.ms.vpn.engine.ConnectionState.WAITING_CORE_READY
+            )
             ctrl.startLoop(adapted, 0)
         } catch (e: Throwable) {
             Log.e(TAG, "startLoop", e)
@@ -155,7 +169,7 @@ class VpEgsVpnService : VpnService() {
         }
         controller = ctrl
 
-        // Wait for SOCKS port
+        // Wait for SOCKS port (core ready)
         var socksReady = false
         repeat(30) {
             if (portOpen(10808)) { socksReady = true; return@repeat }
@@ -166,6 +180,9 @@ class VpEgsVpnService : VpnService() {
             stopVpnInternal(); stopSelf(); return
         }
         Log.i(TAG, "SOCKS ready")
+        com.vpegs.ms.vpn.engine.ConnectionManager.onStage(
+            com.vpegs.ms.vpn.engine.ConnectionState.STARTING_TUNNEL
+        )
 
         // 2) System TUN
         val builder = Builder()
@@ -301,8 +318,8 @@ class VpEgsVpnService : VpnService() {
             stopVpnInternal(); stopSelf(); return
         }
 
+        // Tunnel established — mark connected only after hev + SOCKS ready
         isConnected = true
-        // Optimistic until probe completes — avoid false "no internet" flash
         trafficOk = true
         Companion.connectedSinceMs = System.currentTimeMillis()
         Companion.connectedSinceElapsed = SystemClock.elapsedRealtime()
@@ -310,28 +327,28 @@ class VpEgsVpnService : VpnService() {
         currentServerName = serverName
         currentConfigJson = configJson
         lastError = null
+        com.vpegs.ms.vpn.engine.ConnectionManager.onStage(
+            com.vpegs.ms.vpn.engine.ConnectionState.CHECKING_CONNECTION
+        )
         try { VpnControlService.refresh(this) } catch (_: Exception) {}
 
-        // Give Xray/hev a moment to settle before probing
-        try { Thread.sleep(600) } catch (_: Exception) {}
-
-        // TCP via SOCKS to public IPs (no DNS). Need ≥1 success across rounds.
+        try { Thread.sleep(500) } catch (_: Exception) {}
         var ok = verifyInternetViaSocks()
         if (!ok) {
-            try { Thread.sleep(800) } catch (_: Exception) {}
+            try { Thread.sleep(700) } catch (_: Exception) {}
             ok = verifyInternetViaSocks()
         }
-        // Inconclusive probes must NOT flip UI to "no internet".
-        // Only a clear success confirms path; failure keeps optimistic trafficOk=true.
         if (ok) {
             trafficOk = true
             Log.i(TAG, "VPN UP (socks+hev) traffic=OK")
             com.vpegs.ms.core.DebugLog.i("vpn traffic OK")
         } else {
-            trafficOk = true  // optimistic — SOCKS probe can false-negative on some devices
+            // Keep tunnel up; probe can false-negative. Soft flag only.
+            trafficOk = true
             Log.w(TAG, "VPN UP traffic probe inconclusive — keep OK")
-            com.vpegs.ms.core.DebugLog.w("vpn traffic probe inconclusive (not marking down)")
+            com.vpegs.ms.core.DebugLog.w("vpn traffic probe inconclusive")
         }
+        com.vpegs.ms.vpn.engine.ConnectionManager.onServiceConnected()
         val bypassCount = try {
             val sp = getSharedPreferences("vpegs_data", MODE_PRIVATE)
             (sp.getStringSet("bypass_pkgs", emptySet()) ?: emptySet()).size
@@ -408,16 +425,15 @@ class VpEgsVpnService : VpnService() {
         try {
             val ks = getSharedPreferences("vpegs_data", MODE_PRIVATE).getBoolean("kill_switch", false)
             killSwitchArmed = ks
-            if (ks) {
-                // Keep service alive marker so UI can show "blocked until reconnect"
-                lastError = "Kill Switch: $msg"
-            }
+            if (ks) lastError = "Kill Switch: $msg"
         } catch (_: Exception) {}
         isConnected = false
+        com.vpegs.ms.vpn.engine.ConnectionManager.onServiceError(lastError ?: msg)
     }
 
     private fun stopVpnInternal() {
         try { TProxyService.TProxyStopService() } catch (_: Exception) {}
+        try { Thread.sleep(80) } catch (_: Exception) {}
         try { controller?.stopLoop() } catch (_: Exception) {}
         controller = null
         try { tunInterface?.close() } catch (_: Exception) {}
@@ -426,6 +442,7 @@ class VpEgsVpnService : VpnService() {
         trafficOk = true
         connectedSinceElapsed = 0L
         currentServerName = null
+        currentConfigJson = null
     }
 
     override fun onDestroy() {
@@ -539,6 +556,7 @@ class VpEgsVpnService : VpnService() {
         const val ACTION_STATE_CHANGED = "com.vpegs.ms.STATE"
         const val EXTRA_SERVER_NAME = "server_name"
         const val EXTRA_CONFIG_JSON = "config_json"
+        const val EXTRA_GENERATION = "generation"
         const val CHANNEL_ID = VpnControlService.CHANNEL // same channel as control — one visible notif
         const val NOTIFICATION_ID = VpnControlService.NOTIF_ID // single ID 4201 — no duplicates
 
