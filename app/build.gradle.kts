@@ -12,7 +12,7 @@ android {
         applicationId = "com.vpegs.ms"
         minSdk = 29
         targetSdk = 35
-        versionCode = 180
+        versionCode = 181
         versionName = "2.7.3"
         // Only real phone ABIs — cuts APK ~half (drop x86 emulator libs)
         ndk {
@@ -85,5 +85,6 @@ dependencies {
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
     // QR scan
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
 }
 

@@ -77,6 +77,7 @@ object XrayConfigBuilder {
             "vmess" -> sanitizeVmess(o)
             "trojan" -> { /* mostly fine */ }
             "shadowsocks" -> sanitizeSs(o)
+            "wireguard" -> { /* keep settings as-is for WARP */ }
         }
 
         // Never pass mux/sockopt that some cores reject

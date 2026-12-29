@@ -272,7 +272,7 @@ class MainViewModel : ViewModel() {
             com.vpegs.ms.core.DebugLog.init(ctx)
             com.vpegs.ms.core.DebugLog.i("load() start")
             subscriptions = Prefs.loadSubscriptions(ctx)
-            servers = Prefs.loadServers(ctx)
+            servers = injectWarpServer(Prefs.loadServers(ctx))
             // Persist deduped/sanitized list so next launch is clean
             try { Prefs.saveServers(ctx, servers) } catch (_: Exception) {}
             configByServerId.clear()
@@ -447,7 +447,7 @@ class MainViewModel : ViewModel() {
         if (connState != ConnState.CONNECTED && connState != ConnState.NO_INTERNET) return
         val ctx = appContext ?: return
         val server = selectedServer ?: return
-        val cfg = configByServerId[server.id] ?: return
+        val cfg = configByServerId[s.id] ?: return
         // Debounce rapid domain edits into one reconnect
         domainReconnectJob?.cancel()
         domainReconnectJob = viewModelScope.launch {
@@ -492,15 +492,21 @@ class MainViewModel : ViewModel() {
     private fun connect(ctx: Context) {
 
         var server = selectedServer ?: return
-        var cfg = configByServerId[server.id]
+        var cfg = configByServerId[s.id]
         // Recover after background refresh: reload maps / match by address
         if (cfg.isNullOrBlank()) {
             try {
                 configByServerId.putAll(Prefs.loadConfigs(ctx))
-                cfg = configByServerId[server.id]
+                cfg = configByServerId[s.id]
                 if (cfg.isNullOrBlank()) {
-                    cfg = com.vpegs.ms.data.SecureStore.getConfig(ctx, server.id)
-                    if (!cfg.isNullOrBlank()) configByServerId[server.id] = cfg
+                    cfg = if (s.id == com.vpegs.ms.vpn.warp.WarpCore.SERVER_ID) {
+                        try { com.vpegs.ms.vpn.warp.WarpCore.ensureConfig(ctx) } catch (e: Exception) {
+                            com.vpegs.ms.core.DebugLog.e("warp ensure", e)
+                            lastError = "WARP: ${e.message}"
+                            null
+                        }
+                    } else com.vpegs.ms.data.SecureStore.getConfig(ctx, server.id)
+                    if (!cfg.isNullOrBlank()) configByServerId[s.id] = cfg
                 }
             } catch (_: Exception) {}
         }
@@ -747,6 +753,14 @@ class MainViewModel : ViewModel() {
         if (v) startAutoSwitchEngine() else com.vpegs.ms.labs.AutoSwitchEngine.stop()
     }
 
+    
+    /** Always keep ⚙️ WARP 1.1.1.1 first; independent of subscriptions. */
+    private fun injectWarpServer(list: List<com.vpegs.ms.data.ServerNode>): List<com.vpegs.ms.data.ServerNode> {
+        val rest = list.filter { it.id != com.vpegs.ms.vpn.warp.WarpCore.SERVER_ID }
+        val warp = com.vpegs.ms.vpn.warp.WarpCore.serverNode(selectedServer?.id)
+        return listOf(warp) + rest
+    }
+
     fun configJsonFor(id: String): String? = configByServerId[id]
 
     fun startAutoSwitchEngine() {
@@ -844,6 +858,19 @@ class MainViewModel : ViewModel() {
 
     // ——— Server actions ———
     fun selectServer(s: ServerNode) {
+        if (s.id == com.vpegs.ms.vpn.warp.WarpCore.SERVER_ID) {
+            appContext?.let { c ->
+                try {
+                    val cfg = com.vpegs.ms.vpn.warp.WarpCore.ensureConfig(c)
+                    configByServerId[s.id] = cfg
+                    com.vpegs.ms.data.Prefs.saveConfigs(c, configByServerId)
+                } catch (e: Exception) {
+                    lastError = "WARP регистрация: ${e.message}"
+                    com.vpegs.ms.core.DebugLog.e("warp select", e)
+                }
+            }
+        }
+
         val id = s.id
         // Single selection only — clear every other flag
         servers = servers.map { it.copy(isSelected = it.id == id) }
@@ -1613,7 +1640,7 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
                 }
                 list.forEach { configByServerId[it.node.id] = it.configJson }
                 val nodes = list.map { it.node }
-                servers = servers + nodes
+                servers = injectWarpServer(servers.filter { it.id != com.vpegs.ms.vpn.warp.WarpCore.SERVER_ID } + nodes)
                 subscriptions = subscriptions.map {
                     if (it.id == subId) it.copy(
                         name = if (fr.title.isNotBlank()) fr.title else it.name,
@@ -1820,7 +1847,7 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
                 groupsCacheKey = ""
                 groupsCache = emptyList()
                 subscriptions = Prefs.loadSubscriptions(ctx)
-                servers = Prefs.loadServers(ctx)
+                servers = injectWarpServer(Prefs.loadServers(ctx))
                 configByServerId.clear()
                 configByServerId.putAll(Prefs.loadConfigs(ctx))
                 val selId = Prefs.loadSelectedId(ctx)
@@ -1882,7 +1909,7 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
                     return@launch
                 }
                 subscriptions = Prefs.loadSubscriptions(ctx)
-                servers = Prefs.loadServers(ctx)
+                servers = injectWarpServer(Prefs.loadServers(ctx))
                 configByServerId.clear()
                 configByServerId.putAll(Prefs.loadConfigs(ctx))
                 val selId = Prefs.loadSelectedId(ctx)
@@ -2044,7 +2071,7 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
         val toRemove = servers.filter { it.subscriptionId == id }.map { it.id }
         toRemove.forEach { configByServerId.remove(it) }
         subscriptions = subscriptions.filter { it.id != id }
-        servers = servers.filter { it.subscriptionId != id }
+        servers = injectWarpServer(servers.filter { it.subscriptionId != id && it.id != com.vpegs.ms.vpn.warp.WarpCore.SERVER_ID })
         if (selectedServer?.subscriptionId == id) {
             selectedServer = servers.firstOrNull()
             servers = servers.map { it.copy(isSelected = it.id == selectedServer?.id) }
@@ -2163,7 +2190,7 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
                 })
                 delay(800)
                 val server = selectedServer ?: return@launch
-                val cfg = configByServerId[server.id] ?: return@launch
+                val cfg = configByServerId[s.id] ?: return@launch
                 c.startForegroundService(Intent(c, VpEgsVpnService::class.java).apply {
                     action = VpEgsVpnService.ACTION_CONNECT
                     putExtra(VpEgsVpnService.EXTRA_SERVER_NAME, "${server.flag} ${server.name}")
@@ -2423,7 +2450,7 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
                 (oldIds - newIds).forEach { configByServerId.remove(it) }
                 unique.forEach { configByServerId[it.node.id] = it.configJson }
                 val nodes = unique.map { it.node.copy(subscriptionId = BuiltInConfigSources.SUB_ID) }
-                servers = servers.filter { it.subscriptionId != BuiltInConfigSources.SUB_ID } + nodes
+                servers = injectWarpServer(servers.filter { it.subscriptionId != BuiltInConfigSources.SUB_ID } + nodes)
 
                 subscriptions = subscriptions.map {
                     if (it.id == BuiltInConfigSources.SUB_ID) it.copy(

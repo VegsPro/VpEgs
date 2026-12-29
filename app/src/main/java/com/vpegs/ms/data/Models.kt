@@ -10,7 +10,8 @@ enum class Protocol(val display: String, val color: Long) {
     TROJAN("Trojan", 0xFFF43F5E),
     SHADOWSOCKS("Shadowsocks", 0xFFFBBF24),
     HYSTERIA2("Hysteria2", 0xFF22C55E),
-    TUIC("TUIC", 0xFFA78BFA)
+    TUIC("TUIC", 0xFFA78BFA),
+    WARP("WARP", 0xFFF59E0B)
 }
 
 @Immutable
