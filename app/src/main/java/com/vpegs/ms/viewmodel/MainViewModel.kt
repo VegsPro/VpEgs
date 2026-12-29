@@ -192,6 +192,7 @@ class MainViewModel : ViewModel() {
     var showOnlyFavorites by mutableStateOf(false)
     var serverSort by mutableStateOf(ServerSort.AS_IN_SUB)
     var showBuiltinServers by mutableStateOf(true)
+    var showWarpServers by mutableStateOf(true)
     /** Server ids currently being pinged (UI spinner). */
     var pingingIds by mutableStateOf<Set<String>>(emptySet())
         private set
@@ -354,6 +355,7 @@ class MainViewModel : ViewModel() {
             adBlockMaster = com.vpegs.ms.core.AdBlockEngine.masterEnabled(ctx)
             adBlockProfile = if (com.vpegs.ms.core.AdBlockEngine.profile(ctx) == com.vpegs.ms.core.AdBlockEngine.Profile.STRICT) "strict" else "comfort"
             showBuiltinServers = Prefs.loadShowBuiltin(ctx)
+            showWarpServers = Prefs.loadShowWarp(ctx)
             expandedSubIds = Prefs.loadExpandedSubs(ctx)
             bestAllowRu = Prefs.loadBestAllowRu(ctx)
             bestAllSubs = Prefs.loadBestAllSubs(ctx)
@@ -490,8 +492,31 @@ class MainViewModel : ViewModel() {
     }
 
     private fun connect(ctx: Context) {
-
         var server = selectedServer ?: return
+        // WARP: registration is network-bound — always prepare on IO
+        if (server.id == com.vpegs.ms.vpn.warp.WarpCore.SERVER_ID) {
+            connState = ConnState.CONNECTING
+            lastError = "WARP: подготовка…"
+            viewModelScope.launch(Dispatchers.IO) {
+                try {
+                    val cfg = com.vpegs.ms.vpn.warp.WarpCore.ensureConfig(ctx)
+                    configByServerId[server.id] = cfg
+                    try { Prefs.saveConfigs(ctx, configByServerId) } catch (_: Exception) {}
+                    withContext(Dispatchers.Main) {
+                        lastError = null
+                        connectWithConfig(ctx, server, cfg)
+                    }
+                } catch (e: Exception) {
+                    com.vpegs.ms.core.DebugLog.e("warp connect", e)
+                    withContext(Dispatchers.Main) {
+                        lastError = "WARP: ${e.message}"
+                        connState = ConnState.DISCONNECTED
+                    }
+                }
+            }
+            return
+        }
+
         var cfg = configByServerId[server.id]
         // Recover after background refresh: reload maps / match by address
         if (cfg.isNullOrBlank()) {
@@ -499,13 +524,7 @@ class MainViewModel : ViewModel() {
                 configByServerId.putAll(Prefs.loadConfigs(ctx))
                 cfg = configByServerId[server.id]
                 if (cfg.isNullOrBlank()) {
-                    cfg = if (server.id == com.vpegs.ms.vpn.warp.WarpCore.SERVER_ID) {
-                        try { com.vpegs.ms.vpn.warp.WarpCore.ensureConfig(ctx) } catch (e: Exception) {
-                            com.vpegs.ms.core.DebugLog.e("warp ensure", e)
-                            lastError = "WARP: ${e.message}"
-                            null
-                        }
-                    } else com.vpegs.ms.data.SecureStore.getConfig(ctx, server.id)
+                    cfg = com.vpegs.ms.data.SecureStore.getConfig(ctx, server.id)
                     if (!cfg.isNullOrBlank()) configByServerId[server.id] = cfg
                 }
             } catch (_: Exception) {}
@@ -529,6 +548,10 @@ class MainViewModel : ViewModel() {
             connState = ConnState.DISCONNECTED
             return
         }
+        connectWithConfig(ctx, server, cfg)
+    }
+
+    private fun connectWithConfig(ctx: Context, server: ServerNode, cfg: String) {
         com.vpegs.ms.core.DebugLog.i("connect: ${server.name} cfg=${cfg.length}")
         lastError = null
         VpEgsVpnService.lastError = null
@@ -756,10 +779,15 @@ class MainViewModel : ViewModel() {
     
     /** Always keep ⚙️ WARP 1.1.1.1 first; independent of subscriptions. */
     private fun injectWarpServer(list: List<com.vpegs.ms.data.ServerNode>): List<com.vpegs.ms.data.ServerNode> {
-        ensureWarpSubscription()
         groupsCacheKey = ""
         groupsCache = emptyList()
         val rest = list.filter { it.id != com.vpegs.ms.vpn.warp.WarpCore.SERVER_ID }
+        if (!showWarpServers) {
+            // drop virtual sub when hidden
+            subscriptions = subscriptions.filter { it.id != com.vpegs.ms.vpn.warp.WarpCore.SUB_ID }
+            return rest
+        }
+        ensureWarpSubscription()
         val warp = com.vpegs.ms.vpn.warp.WarpCore.serverNode(selectedServer?.id)
         return listOf(warp) + rest
     }
@@ -881,13 +909,22 @@ class MainViewModel : ViewModel() {
     // ——— Server actions ———
     fun selectServer(s: ServerNode) {
         if (s.id == com.vpegs.ms.vpn.warp.WarpCore.SERVER_ID) {
-            appContext?.let { c ->
+            // Network registration must not run on main thread
+            viewModelScope.launch(Dispatchers.IO) {
+                val c = appContext ?: return@launch
                 try {
+                    lastError = "WARP: регистрация…"
                     val cfg = com.vpegs.ms.vpn.warp.WarpCore.ensureConfig(c)
                     configByServerId[s.id] = cfg
                     com.vpegs.ms.data.Prefs.saveConfigs(c, configByServerId)
+                    withContext(Dispatchers.Main) {
+                        if (lastError?.startsWith("WARP") == true) lastError = null
+                    }
+                    com.vpegs.ms.core.DebugLog.i("warp: ready cfg=${cfg.length}")
                 } catch (e: Exception) {
-                    lastError = "WARP регистрация: ${e.message}"
+                    withContext(Dispatchers.Main) {
+                        lastError = "WARP: ${e.message}"
+                    }
                     com.vpegs.ms.core.DebugLog.e("warp select", e)
                 }
             }
@@ -1383,7 +1420,27 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
 
     fun updateShowBuiltin(show: Boolean) {
         showBuiltinServers = show
+        groupsCacheKey = ""
+        groupsCache = emptyList()
         appContext?.let { Prefs.saveShowBuiltin(it, show) }
+    }
+
+    fun updateShowWarp(show: Boolean) {
+        showWarpServers = show
+        groupsCacheKey = ""
+        groupsCache = emptyList()
+        appContext?.let { Prefs.saveShowWarp(it, show) }
+        if (show) {
+            servers = injectWarpServer(servers)
+            if (com.vpegs.ms.vpn.warp.WarpCore.SUB_ID !in expandedSubIds) {
+                expandedSubIds = expandedSubIds + com.vpegs.ms.vpn.warp.WarpCore.SUB_ID
+            }
+        } else {
+            servers = servers.filter { it.id != com.vpegs.ms.vpn.warp.WarpCore.SERVER_ID }
+            if (selectedServer?.id == com.vpegs.ms.vpn.warp.WarpCore.SERVER_ID) {
+                selectedServer = servers.firstOrNull()
+            }
+        }
     }
 
     fun moveSubscription(from: Int, to: Int) {
@@ -2108,7 +2165,7 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
             append(subscriptions.size).append('|')
             append(serverSort.name).append('|')
             append(showOnlyFavorites).append('|')
-            append(showBuiltinServers).append('|')
+            append(showBuiltinServers).append('|').append(showWarpServers).append('|')
             append(searchQuery).append('|')
             // Only include latency in cache key when sort depends on ping — avoids full rebuild on every ping tick
             if (serverSort == ServerSort.PING_ASC || serverSort == ServerSort.PING_DESC ||
@@ -2149,9 +2206,11 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
                 it.id == com.vpegs.ms.vpn.warp.WarpCore.SERVER_ID && ("warp" in q || "1.1.1.1" in q)
             }
         }
-        // WARP sub always first
-        val warpSub = subscriptions.filter { it.id == com.vpegs.ms.vpn.warp.WarpCore.SUB_ID }
-        val otherSubs = if (showBuiltinServers) subscriptions.filter { it.id != com.vpegs.ms.vpn.warp.WarpCore.SUB_ID }
+        val warpSub = if (showWarpServers)
+            subscriptions.filter { it.id == com.vpegs.ms.vpn.warp.WarpCore.SUB_ID }
+        else emptyList()
+        val otherSubs = if (showBuiltinServers)
+            subscriptions.filter { it.id != com.vpegs.ms.vpn.warp.WarpCore.SUB_ID }
         else subscriptions.filter {
             it.id != BuiltInConfigSources.SUB_ID && it.id != com.vpegs.ms.vpn.warp.WarpCore.SUB_ID
         }

@@ -287,6 +287,10 @@ object Prefs {
         sp(ctx).edit().putBoolean("show_builtin", show).apply()
     }
     fun loadShowBuiltin(ctx: Context): Boolean = sp(ctx).getBoolean("show_builtin", true)
+    fun saveShowWarp(ctx: Context, show: Boolean) {
+        sp(ctx).edit().putBoolean("show_warp", show).apply()
+    }
+    fun loadShowWarp(ctx: Context): Boolean = sp(ctx).getBoolean("show_warp", true)
 
     fun saveExpandedSubs(ctx: Context, ids: Set<String>) {
         sp(ctx).edit().putString("expanded_subs", ids.joinToString("|")).apply()

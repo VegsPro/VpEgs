@@ -117,6 +117,9 @@ fun SettingsScreen(vm: MainViewModel) {
             SettingsRowSwitch("Базовые сервера ⭐ VpEgs Config", vm.showBuiltinServers) {
                 vm.updateShowBuiltin(it)
             }
+            SettingsRowSwitch("WARP 1.1.1.1 (Cloudflare)", vm.showWarpServers) {
+                vm.updateShowWarp(it)
+            }
             Text(
                 "«Лучший»: RU-серверы и набор подписок настраиваются долгим нажатием на кнопку на главной.",
                 style = MaterialTheme.typography.labelMedium,

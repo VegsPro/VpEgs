@@ -232,7 +232,7 @@ object WarpCore {
                 if (reserved.isNotEmpty()) {
                     val arr = JSONArray()
                     reserved.forEach { arr.put(it.toInt() and 0xff) }
-                    peer.put("clientId", arr) // some cores use this field name
+                    peer.put("reserved", arr) // some cores use this field name
                 }
             } catch (_: Exception) {}
         }
