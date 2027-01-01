@@ -1,5 +1,6 @@
 package com.vpegs.ms.core
 
+
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.IDN
@@ -10,9 +11,11 @@ import java.net.IDN
  * We intentionally do NOT resolve bypass domains to IPs (CDN shared IPs would leak).
  */
 object TunConfigAdapter {
+    @Volatile private var adaptCacheKey: String = ""
+    @Volatile private var adaptCacheVal: String = ""
 
     /** Ad domains injected into routing — keep modest for mobile JSON size. */
-    private const val MAX_AD_DOMAINS = 2500
+    private const val MAX_AD_DOMAINS = 800
 
     /**
      * Soft cap for bypass domains in one config.
@@ -31,9 +34,25 @@ object TunConfigAdapter {
         adDomains: List<String> = emptyList(),
         adWhitelist: List<String> = emptyList(),
         localProxyLan: Boolean = false
-    ): String = adaptDetailed(
-        rawJson, bypassDomains, blockAds, adDomains, adWhitelist, localProxyLan
-    ).json
+    ): String {
+        val key = buildString {
+            append(rawJson.hashCode()).append('|')
+            append(bypassDomains.hashCode()).append('|')
+            append(blockAds).append('|')
+            append(adDomains.size).append('|')
+            append(adWhitelist.hashCode()).append('|')
+            append(localProxyLan)
+        }
+        if (key == adaptCacheKey && adaptCacheVal.isNotBlank()) return adaptCacheVal
+        val t0 = System.nanoTime()
+        val out = adaptDetailed(
+            rawJson, bypassDomains, blockAds, adDomains, adWhitelist, localProxyLan
+        ).json
+        adaptCacheKey = key
+        adaptCacheVal = out
+        DebugLog.i("adapt cache miss ${((System.nanoTime()-t0)/1_000_000)}ms cfg=${out.length}")
+        return out
+    }
 
     fun adaptDetailed(
         rawJson: String,
@@ -128,7 +147,7 @@ object TunConfigAdapter {
         // Map blocked ad domains to localhost so DNS resolves to sinkhole even before routing
         val hosts = JSONObject()
         if (blockAds) {
-            for (d in ads.take(800)) {
+            for (d in ads.take(200)) {
                 // Xray dns.hosts: domain → IP
                 hosts.put(d, "127.0.0.1")
             }

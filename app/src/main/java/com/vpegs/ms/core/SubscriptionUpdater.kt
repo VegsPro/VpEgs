@@ -297,9 +297,9 @@ object SubscriptionUpdater {
         val hwidOn = Prefs.loadSendHwid(ctx)
         val hwidHeaders = if (hwidOn) HwidHelper.requestHeaders(ctx) else emptyMap()
         val agents = if (hwidOn) {
-            listOf("INCY/3.7.0", "Happ/1.0", "v2rayNG/1.8.19")
+            listOf("INCY/3.7.0", "Happ/1.0", "Happ/3.0.0", "v2rayNG/1.8.19", "VpEgs/2.7.5")
         } else {
-            listOf("Happ/1.0", "Happ/1.0.0", "v2rayNG/1.8.19")
+            listOf("Happ/1.0", "Happ/1.0.0", "Happ/3.0.0", "v2rayNG/1.8.19", "clash-meta/1.0", "VpEgs/2.7.5")
         }
         var last: Exception? = null
         for (ua in agents) {

@@ -48,6 +48,10 @@ object AdBlockEngine {
     val dnsChecked = AtomicLong(0)
     val dnsBlocked = AtomicLong(0)
 
+    @Volatile private var cachedDomains: List<String>? = null
+    @Volatile private var cachedProfile: String? = null
+    @Volatile private var cachedStamp: Long = 0L
+
     val BUILTIN = listOf(
         "doubleclick.net", "googleadservices.com", "googlesyndication.com",
         "pagead2.googlesyndication.com", "adservice.google.com", "ads.google.com",
@@ -116,10 +120,15 @@ object AdBlockEngine {
      */
     fun loadDomains(ctx: Context): List<String> {
         val p = profile(ctx)
-        val out = LinkedHashSet<String>()
+        val f = listFile(ctx, p)
+        val stamp = (if (f.exists()) f.lastModified() else 0L) xor
+            File(ctx.filesDir, CUSTOM_BLOCK).let { if (it.exists()) it.lastModified() else 0L }
+        val hit = cachedDomains
+        if (hit != null && cachedProfile == p.name && cachedStamp == stamp) return hit
+
+        val out = LinkedHashSet<String>(4096)
         BUILTIN.forEach { out.add(normalizeDomain(it)) }
         try {
-            val f = listFile(ctx, p)
             if (f.exists()) {
                 f.bufferedReader().useLines { lines ->
                     lines.forEach { line ->
@@ -131,7 +140,16 @@ object AdBlockEngine {
             DebugLog.e("adblock load", e)
         }
         loadCustomBlock(ctx).forEach { out.add(it) }
-        return out.filter { it.isNotBlank() }.toList()
+        val list = out.filter { it.isNotBlank() }.toList()
+        cachedDomains = list
+        cachedProfile = p.name
+        cachedStamp = stamp
+        return list
+    }
+
+    fun invalidateCache() {
+        cachedDomains = null
+        cachedStamp = 0L
     }
 
     fun loadCustomBlock(ctx: Context): Set<String> = readDomainFile(File(ctx.filesDir, CUSTOM_BLOCK))
@@ -208,6 +226,7 @@ object AdBlockEngine {
                     .format(java.util.Date()))
                 .put("url", url)
             metaFile(ctx).writeText(meta.toString())
+            invalidateCache()
             DebugLog.i("adblock updated profile=${p.name} count=${domains.size}")
             return domains.size
         } catch (e: Exception) {

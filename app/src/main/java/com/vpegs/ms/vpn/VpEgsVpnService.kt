@@ -93,9 +93,10 @@ class VpEgsVpnService : VpnService() {
     }
 
     private fun startVpn(serverName: String, configJson: String, gen: Int = connectGeneration) {
+        val tStart = SystemClock.elapsedRealtime()
         // Always tear down previous core — stale instance keeps tag "proxy"
         try { stopVpnInternal() } catch (_: Exception) {}
-        try { Thread.sleep(150) } catch (_: Exception) {}
+        try { Thread.sleep(50) } catch (_: Exception) {}
         if (gen != connectGeneration) return
 
         ensureGeoAssets()
@@ -127,23 +128,13 @@ class VpEgsVpnService : VpnService() {
                     com.vpegs.ms.core.AdBlockEngine.loadCustomAllow(this)
                 ).distinct()
             val lanProxy = com.vpegs.ms.data.Prefs.loadLocalProxyLan(this)
-            // Opportunistic ad-list refresh if older than 3 days (non-blocking best-effort)
-            if (blockAds) {
-                try {
-                    val meta = com.vpegs.ms.core.AdBlockEngine.metaFile(this)
-                    val age = System.currentTimeMillis() - meta.lastModified()
-                    if (!meta.exists() || age > 3L * 24 * 3600 * 1000) {
-                        Thread {
-                            try { com.vpegs.ms.core.AdBlockEngine.updateLists(this) } catch (_: Exception) {}
-                        }.start()
-                    }
-                } catch (_: Exception) {}
-            }
+            // AdBlock list refresh is NOT on connect path (Worker / Settings only)
             TunConfigAdapter.adapt(configJson, domains, blockAds, adDomains, adWl, lanProxy)
         } catch (e: Exception) {
             fail("adapt: ${e.message}"); stopSelf(); return
         }
-        Log.i(TAG, "Xray cfg=${adapted.length}")
+        Log.i(TAG, "Xray cfg=${adapted.length} adaptMs=${SystemClock.elapsedRealtime()-tStart}")
+        com.vpegs.ms.core.DebugLog.i("vpn adapt ${SystemClock.elapsedRealtime()-tStart}ms")
 
         val cb = object : CoreCallbackHandler {
             override fun onEmitStatus(l: Long, s: String?): Long {
@@ -179,7 +170,8 @@ class VpEgsVpnService : VpnService() {
             fail("SOCKS :10808 не открылся")
             stopVpnInternal(); stopSelf(); return
         }
-        Log.i(TAG, "SOCKS ready")
+        Log.i(TAG, "SOCKS ready +${SystemClock.elapsedRealtime()-tStart}ms")
+        com.vpegs.ms.core.DebugLog.i("vpn socks ${SystemClock.elapsedRealtime()-tStart}ms")
         com.vpegs.ms.vpn.engine.ConnectionManager.onStage(
             com.vpegs.ms.vpn.engine.ConnectionState.STARTING_TUNNEL
         )
@@ -332,10 +324,10 @@ class VpEgsVpnService : VpnService() {
         )
         try { VpnControlService.refresh(this) } catch (_: Exception) {}
 
-        try { Thread.sleep(500) } catch (_: Exception) {}
+        try { Thread.sleep(250) } catch (_: Exception) {}
         var ok = verifyInternetViaSocks()
         if (!ok) {
-            try { Thread.sleep(700) } catch (_: Exception) {}
+            try { Thread.sleep(400) } catch (_: Exception) {}
             ok = verifyInternetViaSocks()
         }
         if (ok) {
@@ -349,6 +341,8 @@ class VpEgsVpnService : VpnService() {
             com.vpegs.ms.core.DebugLog.w("vpn traffic probe inconclusive")
         }
         com.vpegs.ms.vpn.engine.ConnectionManager.onServiceConnected()
+        com.vpegs.ms.core.DebugLog.i("vpn CONNECTED total ${SystemClock.elapsedRealtime()-tStart}ms")
+        Log.i(TAG, "CONNECTED totalMs=${SystemClock.elapsedRealtime()-tStart}")
         val bypassCount = try {
             val sp = getSharedPreferences("vpegs_data", MODE_PRIVATE)
             (sp.getStringSet("bypass_pkgs", emptySet()) ?: emptySet()).size

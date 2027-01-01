@@ -51,9 +51,100 @@ object LinkParser {
     }
 
     /** Parse subscription body: JSON array / base64 links / plain links */
+
+    /**
+     * Minimal Clash/Mihomo proxy list → share-link style nodes when possible.
+     * Supports ss / trojan / vmess / vless fields commonly found in YAML.
+     */
+    private fun parseClashYamlProxies(yaml: String, subId: String, subName: String): List<Parsed> {
+        val out = ArrayList<Parsed>()
+        // Split on "- name:" blocks under proxies
+        val blocks = Regex("(?m)^\\s*-\\s+name:\\s*[\"']?([^\"\\n]+)[\"']?").findAll(yaml).toList()
+        if (blocks.isEmpty()) return emptyList()
+        val indices = blocks.map { it.range.first }
+        for (bi in blocks.indices) {
+            val name = blocks[bi].groupValues[1].trim()
+            val start = indices[bi]
+            val end = if (bi + 1 < indices.size) indices[bi + 1] else yaml.length
+            val block = yaml.substring(start, end)
+            fun field(key: String): String {
+                val m = Regex("(?m)^\\s*$key:\\s*[\"']?([^\"\\n#]+)").find(block)
+                return m?.groupValues?.get(1)?.trim()?.trim('"', '\'') ?: ""
+            }
+            val type = field("type").lowercase()
+            val server = field("server")
+            val port = field("port").toIntOrNull() ?: 443
+            if (server.isBlank()) continue
+            try {
+                when (type) {
+                    "ss", "shadowsocks" -> {
+                        val cipher = field("cipher").ifBlank { field("method") }.ifBlank { "aes-128-gcm" }
+                        val password = field("password")
+                        val link = "ss://" + Base64.encodeToString(
+                            "$cipher:$password@$server:$port".toByteArray(), Base64.NO_WRAP
+                        ) + "#" + java.net.URLEncoder.encode(name, "UTF-8")
+                        parse(link, subId)?.let { out.add(it.copy(node = it.node.copy(name = name.ifBlank { subName }, subscriptionId = subId))) }
+                    }
+                    "trojan" -> {
+                        val password = field("password")
+                        val sni = field("sni").ifBlank { field("servername") }
+                        val link = "trojan://$password@$server:$port" +
+                            (if (sni.isNotBlank()) "?sni=$sni" else "") +
+                            "#" + java.net.URLEncoder.encode(name, "UTF-8")
+                        parse(link, subId)?.let { out.add(it.copy(node = it.node.copy(name = name.ifBlank { subName }, subscriptionId = subId))) }
+                    }
+                    "vmess" -> {
+                        // Minimal vmess JSON
+                        val uuid = field("uuid").ifBlank { field("password") }
+                        val tls = field("tls")
+                        val obj = JSONObject()
+                            .put("v", "2").put("ps", name).put("add", server).put("port", port.toString())
+                            .put("id", uuid).put("aid", field("alterId").ifBlank { "0" })
+                            .put("net", field("network").ifBlank { "tcp" })
+                            .put("type", "none").put("tls", if (tls == "true" || tls == "tls") "tls" else "")
+                        val link = "vmess://" + Base64.encodeToString(obj.toString().toByteArray(), Base64.NO_WRAP)
+                        parse(link, subId)?.let { out.add(it.copy(node = it.node.copy(name = name.ifBlank { subName }, subscriptionId = subId))) }
+                    }
+                    "vless" -> {
+                        val uuid = field("uuid").ifBlank { field("password") }
+                        val flow = field("flow")
+                        val security = field("tls").let { if (it == "true" || it == "tls") "tls" else if (field("reality-opts").isNotBlank() || field("public-key").isNotBlank()) "reality" else it.ifBlank { "none" } }
+                        val sni = field("servername").ifBlank { field("sni") }
+                        val pbk = field("public-key").ifBlank {
+                            Regex("public-key:\\s*([^\\s]+)").find(block)?.groupValues?.get(1) ?: ""
+                        }
+                        val sid = field("short-id")
+                        val fp = field("client-fingerprint").ifBlank { field("fingerprint") }
+                        val q = buildString {
+                            append("encryption=none")
+                            if (security.isNotBlank()) append("&security=$security")
+                            if (sni.isNotBlank()) append("&sni=$sni")
+                            if (pbk.isNotBlank()) append("&pbk=$pbk")
+                            if (sid.isNotBlank()) append("&sid=$sid")
+                            if (fp.isNotBlank()) append("&fp=$fp")
+                            if (flow.isNotBlank()) append("&flow=$flow")
+                            append("&type=").append(field("network").ifBlank { "tcp" })
+                        }
+                        val link = "vless://$uuid@$server:$port?$q#" + java.net.URLEncoder.encode(name, "UTF-8")
+                        parse(link, subId)?.let { out.add(it.copy(node = it.node.copy(name = name.ifBlank { subName }, subscriptionId = subId))) }
+                    }
+                    else -> { /* hysteria etc. skip if no share parser */ }
+                }
+            } catch (_: Exception) {}
+        }
+        return out
+    }
+
     fun parseSubscriptionBody(body: String, subscriptionId: String, subName: String): List<Parsed> {
         val raw = body.trim()
         if (raw.isEmpty()) return emptyList()
+
+        // 0) Clash / Mihomo YAML proxies (name + type + server)
+        if (raw.contains("proxies:") && (raw.contains("type:") || raw.contains("server:"))) {
+            val clash = parseClashYamlProxies(raw, subscriptionId, subName)
+            if (clash.isNotEmpty()) return clash
+        }
+
 
         // 1) Full Xray configs as JSON array
         if (raw.startsWith("[")) {
@@ -61,8 +152,36 @@ object LinkParser {
             if (fromJson.isNotEmpty()) return fromJson
         }
 
-        // 2) Single JSON object with outbounds
+        // 2) JSON object: single outbound config OR wrapper with configs/servers array
         if (raw.startsWith("{")) {
+            try {
+                val obj = JSONObject(raw)
+                val arr = obj.optJSONArray("configs")
+                    ?: obj.optJSONArray("servers")
+                    ?: obj.optJSONArray("list")
+                    ?: obj.optJSONArray("outbounds")
+                if (arr != null && arr.length() > 0) {
+                    // Array of full Xray configs?
+                    val asConfigs = parseXrayConfigArray(arr.toString(), subscriptionId)
+                    if (asConfigs.isNotEmpty()) return asConfigs
+                    // Array of share-link strings
+                    val fromLinks = ArrayList<Parsed>()
+                    for (i in 0 until arr.length()) {
+                        val s = arr.optString(i).trim()
+                        if (s.startsWith("{")) {
+                            parseXrayConfigObject(s, subscriptionId)?.let { fromLinks.add(it) }
+                        } else if (s.isNotEmpty()) {
+                            parse(s, subscriptionId)?.let { p ->
+                                fromLinks.add(p.copy(node = p.node.copy(
+                                    name = p.node.name.ifBlank { subName },
+                                    subscriptionId = subscriptionId
+                                )))
+                            }
+                        }
+                    }
+                    if (fromLinks.isNotEmpty()) return fromLinks
+                }
+            } catch (_: Exception) {}
             parseXrayConfigObject(raw, subscriptionId)?.let { return listOf(it) }
         }
 
