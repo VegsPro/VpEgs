@@ -184,9 +184,11 @@ object AutoSwitchEngine {
                     val curMs = curProbe?.latencyMs ?: -1
                     if (curProbe != null && !curProbe.ok) currentFailStreak++ else currentFailStreak = 0
 
-                    val ranked = probes.filter { it.ok }
+                    val ranked = probes.filter { it.ok && it.latencyMs > 0 }
+                        // Prefer realistic RTT: if ms < 5, push score up (worse) unless all are low
                         .map { p ->
-                            val score = SmartServerSelector.score(listOf(p.latencyMs, p.latencyMs)).score
+                            val adj = if (p.latencyMs in 1..4) p.latencyMs + 80 else p.latencyMs
+                            val score = SmartServerSelector.score(listOf(adj, adj)).score
                             p to score
                         }
                         .sortedBy { it.second }
@@ -214,6 +216,11 @@ object AutoSwitchEngine {
                     }
 
                     if (shouldSwitch && best != null) {
+                        // MANUAL lock: never switch if user disabled AutoSwitch mid-loop
+                        if (!AutoSwitchPrefs.enabled(ctx) || !running.get()) {
+                            status = "Выкл"
+                            break
+                        }
                         val node = servers.find { it.id == best.id }
                         if (node != null) {
                             status = "Переключение → ${node.name}"
@@ -270,17 +277,9 @@ object AutoSwitchEngine {
     }
 
     private fun tcpProbe(host: String, port: Int, timeoutMs: Int = 2500): Int? {
-        if (host.isBlank() || port <= 0) return null
-        return try {
-            val t0 = SystemClock.elapsedRealtime()
-            Socket().use { s ->
-                s.tcpNoDelay = true
-                s.connect(InetSocketAddress(host, port), timeoutMs)
-            }
-            (SystemClock.elapsedRealtime() - t0).toInt().coerceAtLeast(1)
-        } catch (_: Exception) {
-            null
-        }
+        val r = com.vpegs.ms.core.PingEngine.tcpPing(host, port, timeoutMs)
+        // Do not treat SUSPICIOUS sub-5ms as best candidate alone
+        return r.tcpMs
     }
 
     suspend fun scanNow(

@@ -323,6 +323,7 @@ class MainViewModel : ViewModel() {
             asThresholdMs = com.vpegs.ms.labs.AutoSwitchPrefs.thresholdMs(ctx)
             asScope = com.vpegs.ms.labs.AutoSwitchPrefs.scope(ctx)
             if (labsAutoSwitch) startAutoSwitchEngine()
+            else com.vpegs.ms.labs.AutoSwitchEngine.stop()
             labsUltraPack = com.vpegs.ms.labs.UltraPackManager.enabled(ctx)
             if (labsUltraPack) {
                 val st = com.vpegs.ms.labs.UltraPackManager.status(ctx)
@@ -820,9 +821,12 @@ class MainViewModel : ViewModel() {
             configs = { id -> configByServerId[id] },
             onSwitch = { node, reason ->
                 withContext(Dispatchers.Main) {
+                    if (!com.vpegs.ms.labs.AutoSwitchPrefs.enabled(ctx)) {
+                        com.vpegs.ms.core.DebugLog.w("autoswitch blocked (OFF): $reason")
+                        return@withContext false
+                    }
                     selectServer(node)
                     com.vpegs.ms.core.DebugLog.i("autoswitch → ${node.name}: $reason")
-                    // Reconnect if VPN was up
                     if (connState == ConnState.CONNECTED || com.vpegs.ms.vpn.VpEgsVpnService.isConnected) {
                         softReconnectVpn("autoswitch")
                     }
@@ -889,17 +893,7 @@ class MainViewModel : ViewModel() {
     /** TCP connect latency; null = unreachable */
     private suspend fun tcpPing(host: String, port: Int, timeoutMs: Int = 3000): Int? =
         withContext(Dispatchers.IO) {
-            if (host.isBlank() || port <= 0) return@withContext null
-            try {
-                val t0 = System.nanoTime()
-                Socket().use { s ->
-                    s.tcpNoDelay = true
-                    s.connect(InetSocketAddress(host, port), timeoutMs)
-                }
-                ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
-            } catch (_: Exception) {
-                null
-            }
+            com.vpegs.ms.core.PingEngine.tcpMsOrNull(host, port, timeoutMs)
         }
 
 
@@ -2571,7 +2565,7 @@ fun updateServerSort(s: ServerSort) { serverSort = s }
                         servers = servers.map { it.copy(isSelected = it.id == keep.id) }
                         persist()
                     }
-                    selectedServer == null -> selectServer(nodes.first())
+                    selectedServer == null -> { /* keep null — user picks */ persist() }
                     else -> persist()
                 }
                 com.vpegs.ms.core.DebugLog.i("builtin refresh nodes=${nodes.size} configs=${configByServerId.size}")
